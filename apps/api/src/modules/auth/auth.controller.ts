@@ -1,0 +1,40 @@
+import type { Request, RequestHandler } from 'express';
+import type { LoginInput, PublicUser, RegisterInput } from '@bk-mart/shared';
+import { unauthorized } from '../../lib/errors.js';
+import * as authService from './auth.service.js';
+
+// A new session ID on every login prevents session fixation.
+function startSession(req: Request, user: PublicUser): Promise<void> {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate((error) => {
+      if (error) return reject(error);
+      req.session.user = { id: user.id, role: user.role };
+      req.session.save((saveError) => (saveError ? reject(saveError) : resolve()));
+    });
+  });
+}
+
+export const register: RequestHandler = async (req, res) => {
+  const user = await authService.register(res.locals.body as RegisterInput);
+  await startSession(req, user);
+  res.status(201).json(user);
+};
+
+export const login: RequestHandler = async (req, res) => {
+  const user = await authService.login(res.locals.body as LoginInput);
+  await startSession(req, user);
+  res.json(user);
+};
+
+export const logout: RequestHandler = (req, res, next) => {
+  req.session.destroy((error) => {
+    if (error) return next(error);
+    res.clearCookie('sid').status(204).end();
+  });
+};
+
+export const me: RequestHandler = async (req, res) => {
+  const user = await authService.getUser(req.session.user!.id);
+  if (!user) throw unauthorized();
+  res.json(user);
+};
