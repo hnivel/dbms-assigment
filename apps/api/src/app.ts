@@ -15,6 +15,7 @@ import { adminCategoriesRouter, categoriesRouter } from './modules/categories/ca
 import { healthRouter } from './modules/health/health.routes.js';
 import { ordersRouter } from './modules/orders/orders.routes.js';
 import { productsRouter } from './modules/products/products.routes.js';
+import { adminStatsRouter } from './modules/stats/stats.routes.js';
 import { sessionMiddleware } from './session.js';
 
 export function createApp() {
@@ -37,6 +38,7 @@ export function createApp() {
   api.use('/bestsellers', bestsellersRouter);
   api.use('/admin/categories', adminCategoriesRouter);
   api.use('/admin/bestsellers', adminBestsellersRouter);
+  api.use('/admin/stats', adminStatsRouter);
 
   app.use('/api', api);
   app.use(notFoundHandler);
