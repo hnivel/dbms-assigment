@@ -1,6 +1,7 @@
 import { productSearchQuerySchema, type Category, type ProductSort } from '@bk-mart/shared';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
+import { Pagination } from '@/components/pagination';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -246,29 +247,11 @@ export function ProductsPage() {
               </div>
             )}
 
-            {totalPages > 1 && (
-              <nav className="flex items-center justify-center gap-3" aria-label="Pagination">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={query.page <= 1}
-                  onClick={() => updateParams({ page: String(query.page - 1) }, { keepPage: true })}
-                >
-                  Previous
-                </Button>
-                <span className="text-sm text-muted-foreground">
-                  Page {query.page} of {totalPages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={query.page >= totalPages}
-                  onClick={() => updateParams({ page: String(query.page + 1) }, { keepPage: true })}
-                >
-                  Next
-                </Button>
-              </nav>
-            )}
+            <Pagination
+              page={query.page}
+              totalPages={totalPages}
+              onPageChange={(page) => updateParams({ page: String(page) }, { keepPage: true })}
+            />
           </>
         )}
       </section>
