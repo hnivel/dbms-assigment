@@ -4,6 +4,7 @@ import { GuestOnly } from '@/features/auth/require-auth';
 import { LoginPage } from '@/features/auth/login-page';
 import { RegisterPage } from '@/features/auth/register-page';
 import { HomePage } from '@/features/catalog/home-page';
+import { ProductDetailPage } from '@/features/catalog/product-detail-page';
 import { ProductsPage } from '@/features/catalog/products-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 
@@ -16,6 +17,7 @@ export const router = createBrowserRouter([
     children: [
       { path: '/', element: <HomePage /> },
       { path: '/products', element: <ProductsPage /> },
+      { path: '/products/:id', element: <ProductDetailPage /> },
       {
         element: <GuestOnly />,
         children: [

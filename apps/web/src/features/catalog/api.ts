@@ -1,6 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { Category, Paginated, ProductSearchQuery, ProductSummary } from '@bk-mart/shared';
-import { api } from '@/lib/api-client';
+import type {
+  Category,
+  Paginated,
+  ProductDetail,
+  ProductSearchQuery,
+  ProductSummary,
+} from '@bk-mart/shared';
+import { api, ApiError } from '@/lib/api-client';
 
 function toQueryString(query: ProductSearchQuery) {
   const params = new URLSearchParams();
@@ -21,6 +27,16 @@ export function useProductSearch(query: ProductSearchQuery) {
     queryKey: ['products', query],
     queryFn: () => api.get<Paginated<ProductSummary>>(`/products?${toQueryString(query)}`),
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useProduct(id: number) {
+  return useQuery({
+    queryKey: ['product', id],
+    queryFn: () => api.get<ProductDetail>(`/products/${id}`),
+    // A missing product will not appear on a retry.
+    retry: (failures, error) =>
+      !(error instanceof ApiError && error.status === 404) && failures < 1,
   });
 }
 
