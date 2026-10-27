@@ -4,6 +4,7 @@ export * from './schemas/cart.js';
 export * from './schemas/category.js';
 export * from './schemas/health.js';
 export * from './schemas/product.js';
+export * from './schemas/review.js';
 export * from './schemas/order.js';
 export * from './schemas/stats.js';
 export * from './schemas/flash-sale.js';
