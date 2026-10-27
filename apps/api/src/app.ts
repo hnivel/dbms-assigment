@@ -6,6 +6,7 @@ import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { cartRouter } from './modules/cart/cart.routes.js';
 import { adminCategoriesRouter, categoriesRouter } from './modules/categories/categories.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { productsRouter } from './modules/products/products.routes.js';
@@ -26,6 +27,7 @@ export function createApp() {
   api.use('/auth', authRouter);
   api.use('/categories', categoriesRouter);
   api.use('/products', productsRouter);
+  api.use('/cart', cartRouter);
   api.use('/admin/categories', adminCategoriesRouter);
 
   app.use('/api', api);
