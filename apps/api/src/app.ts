@@ -9,6 +9,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { cartRouter } from './modules/cart/cart.routes.js';
 import { adminCategoriesRouter, categoriesRouter } from './modules/categories/categories.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { ordersRouter } from './modules/orders/orders.routes.js';
 import { productsRouter } from './modules/products/products.routes.js';
 import { sessionMiddleware } from './session.js';
 
@@ -28,6 +29,7 @@ export function createApp() {
   api.use('/categories', categoriesRouter);
   api.use('/products', productsRouter);
   api.use('/cart', cartRouter);
+  api.use('/orders', ordersRouter);
   api.use('/admin/categories', adminCategoriesRouter);
 
   app.use('/api', api);

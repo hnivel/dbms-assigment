@@ -1,0 +1,88 @@
+import type { CheckoutInput, OrderDetail } from '@bk-mart/shared';
+import { isProduction } from '../../config/env.js';
+import { withTransaction } from '../../db/transaction.js';
+import {
+  badRequest,
+  conflict,
+  notFound,
+  paymentFailed,
+  tooManyRequests,
+} from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
+import { redis } from '../../redis/client.js';
+import { redisKeys, ttlSeconds } from '../../redis/keys.js';
+import { addUnitsSold } from '../bestsellers/bestsellers.store.js';
+import { clearCart, readCart } from '../cart/cart.store.js';
+import { invalidateProductCache } from '../products/products.service.js';
+import * as repository from './orders.repository.js';
+
+const CHECKOUTS_PER_MINUTE = 5;
+
+const toCents = (amount: number) => Math.round(amount * 100);
+
+async function enforceCheckoutRateLimit(userId: number) {
+  const key = redisKeys.checkoutRate(userId, Math.floor(Date.now() / 60_000));
+  const [attempts] = await redis
+    .multi()
+    .incr(key)
+    .expire(key, ttlSeconds.checkoutRate, 'NX')
+    .exec();
+  if (Number(attempts) > CHECKOUTS_PER_MINUTE) {
+    throw tooManyRequests('Too many checkout attempts, try again in a minute');
+  }
+}
+
+/** Redis is only touched after COMMIT, so it never reflects an order that does not exist. */
+async function afterOrderPlaced(userId: number, lines: repository.OrderLine[]) {
+  await Promise.all([
+    clearCart(userId),
+    addUnitsSold(lines),
+    ...lines.map((line) => invalidateProductCache(line.productId)),
+  ]).catch((error: unknown) => logger.warn({ err: error }, 'post-checkout Redis update failed'));
+}
+
+export async function checkout(userId: number, input: CheckoutInput): Promise<OrderDetail> {
+  await enforceCheckoutRateLimit(userId);
+  const cart = await readCart(userId);
+  if (cart.size === 0) throw badRequest('Cart is empty');
+
+  const { orderId, lines } = await withTransaction(async (client) => {
+    if (
+      input.addressId !== null &&
+      !(await repository.addressBelongsToUser(input.addressId, userId, client))
+    ) {
+      throw notFound('Address not found');
+    }
+
+    const stock = await repository.lockInventory([...cart.keys()], client);
+    const lines = [...cart].map(([productId, quantity]) => {
+      const product = stock.get(productId);
+      if (!product || !product.isActive) {
+        throw conflict(`Product ${productId} is no longer available`);
+      }
+      if (product.stock < quantity) {
+        throw conflict(`Only ${product.stock} left of ${product.name}`);
+      }
+      return { productId, quantity, unitPrice: product.price };
+    });
+    const total =
+      lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0) / 100;
+
+    const orderId = await repository.insertOrder(
+      { userId, addressId: input.addressId, total },
+      client,
+    );
+    await repository.insertOrderItems(orderId, lines, client);
+    await repository.adjustStock(lines, client);
+
+    if (input.paymentMethod === 'card') {
+      if (input.simulatePaymentFailure && !isProduction) throw paymentFailed();
+      await repository.insertPayment({ orderId, method: 'card', amount: total }, client);
+      await repository.setOrderStatus(orderId, 'paid', client);
+    }
+    return { orderId, lines };
+  });
+
+  await afterOrderPlaced(userId, lines);
+  return (await repository.findOrderDetail(orderId, userId))!;
+}

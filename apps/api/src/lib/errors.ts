@@ -17,3 +17,6 @@ export const unauthorized = (message = 'Authentication required') =>
 export const forbidden = (message = 'Not allowed') => new AppError(403, 'FORBIDDEN', message);
 export const notFound = (message = 'Resource not found') => new AppError(404, 'NOT_FOUND', message);
 export const conflict = (message: string) => new AppError(409, 'CONFLICT', message);
+export const tooManyRequests = (message: string) => new AppError(429, 'TOO_MANY_REQUESTS', message);
+export const paymentFailed = (message = 'Payment was declined') =>
+  new AppError(402, 'PAYMENT_FAILED', message);
