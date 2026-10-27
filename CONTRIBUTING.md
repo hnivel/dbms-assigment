@@ -44,6 +44,7 @@ Notes:
 | `pnpm build` | Production build of the API and the web app |
 | `pnpm db:up` / `pnpm db:down` | Start / stop the databases (data is kept in Docker volumes) |
 | `pnpm db:migrate` | Apply pending migrations |
+| `pnpm db:seed full` | On an empty database: 10,000 products, 2,000 customers, 50,000 orders and 30,000 reviews for the demos (about 10 s); `pnpm db:seed` alone creates a small catalogue |
 | `pnpm --filter @bk-mart/api migrate down` | Undo the last migration |
 | `pnpm --filter @bk-mart/api migrate:create <name>` | Create a new SQL migration file |
 | `docker compose down -v` | Delete the databases completely (then migrate and seed again) |
