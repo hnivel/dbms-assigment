@@ -56,3 +56,29 @@ export interface BestSeller {
   stock: number;
   unitsSold: number;
 }
+
+export const createProductSchema = z.object({
+  categoryId: z.number().int().positive(),
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(5_000).default(''),
+  price: z.number().nonnegative().max(1_000_000_000),
+  stock: z.number().int().min(0).default(0),
+  isActive: z.boolean().default(true),
+});
+export type CreateProductInput = z.infer<typeof createProductSchema>;
+
+export const updateProductSchema = createProductSchema.omit({ stock: true }).partial();
+export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+
+export const updateStockSchema = z.object({ stock: z.number().int().min(0) });
+export type UpdateStockInput = z.infer<typeof updateStockSchema>;
+
+export interface AdminProduct {
+  id: number;
+  categoryId: number;
+  name: string;
+  description: string;
+  price: number;
+  stock: number;
+  isActive: boolean;
+}

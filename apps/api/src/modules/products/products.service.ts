@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import type { Paginated, ProductDetail, ProductSearchQuery, ProductSummary } from '@bk-mart/shared';
+import type {
+  AdminProduct,
+  CreateProductInput,
+  Paginated,
+  ProductDetail,
+  ProductSearchQuery,
+  ProductSummary,
+  UpdateProductInput,
+} from '@bk-mart/shared';
+import { withTransaction } from '../../db/transaction.js';
 import { cached, invalidate, type CacheStatus } from '../../lib/cache.js';
 import { notFound } from '../../lib/errors.js';
 import { redisKeys, ttlSeconds } from '../../redis/keys.js';
@@ -40,3 +49,31 @@ export async function getDetail(
 /** Call after any write that changes what a product page shows (product, stock, reviews). */
 export const invalidateProductCache = (productId: number) =>
   invalidate(redisKeys.productDetail(productId));
+
+export async function getAdminProduct(id: number): Promise<AdminProduct> {
+  const product = await repository.findAdminProduct(id);
+  if (!product) throw notFound('Product not found');
+  return product;
+}
+
+export async function createProduct(input: CreateProductInput): Promise<AdminProduct> {
+  const id = await withTransaction((client) => repository.insertProduct(input, client));
+  return getAdminProduct(id);
+}
+
+export async function updateProduct(id: number, input: UpdateProductInput): Promise<AdminProduct> {
+  if (!(await repository.updateProduct(id, input))) throw notFound('Product not found');
+  await invalidateProductCache(id);
+  return getAdminProduct(id);
+}
+
+export async function deleteProduct(id: number): Promise<void> {
+  if (!(await repository.deleteProduct(id))) throw notFound('Product not found');
+  await invalidateProductCache(id);
+}
+
+export async function updateStock(id: number, stock: number): Promise<AdminProduct> {
+  if (!(await repository.setStock(id, stock))) throw notFound('Product not found');
+  await invalidateProductCache(id);
+  return getAdminProduct(id);
+}

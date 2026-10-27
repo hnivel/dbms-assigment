@@ -1,8 +1,11 @@
 import type {
+  AdminProduct,
+  CreateProductInput,
   ProductDetail,
   ProductSearchQuery,
   ProductSort,
   ProductSummary,
+  UpdateProductInput,
 } from '@bk-mart/shared';
 import { pool, readPool, type Queryable } from '../../db/pool.js';
 
@@ -150,4 +153,82 @@ export async function findPurchasableProducts(
     stock: row.stock,
     isActive: row.is_active,
   }));
+}
+
+interface AdminProductRow {
+  id: number;
+  category_id: number;
+  name: string;
+  description: string;
+  price: number;
+  stock: number;
+  is_active: boolean;
+}
+
+const toAdminProduct = (row: AdminProductRow): AdminProduct => ({
+  id: row.id,
+  categoryId: row.category_id,
+  name: row.name,
+  description: row.description,
+  price: row.price,
+  stock: row.stock,
+  isActive: row.is_active,
+});
+
+const ADMIN_PRODUCT_COLUMNS = `p.id, p.category_id, p.name, p.description, p.price, i.stock, p.is_active`;
+
+export async function findAdminProduct(id: number, db: Queryable = pool) {
+  const { rows } = await db.query<AdminProductRow>(
+    `SELECT ${ADMIN_PRODUCT_COLUMNS}
+     FROM products p JOIN inventory i ON i.product_id = p.id
+     WHERE p.id = $1`,
+    [id],
+  );
+  return rows[0] ? toAdminProduct(rows[0]) : null;
+}
+
+export async function insertProduct(input: CreateProductInput, db: Queryable) {
+  const { rows } = await db.query<{ id: number }>(
+    `INSERT INTO products (category_id, name, description, price, is_active)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id`,
+    [input.categoryId, input.name, input.description, input.price, input.isActive],
+  );
+  const id = rows[0]!.id;
+  await db.query('INSERT INTO inventory (product_id, stock) VALUES ($1, $2)', [id, input.stock]);
+  return id;
+}
+
+export async function updateProduct(id: number, input: UpdateProductInput, db: Queryable = pool) {
+  const { rowCount } = await db.query(
+    `UPDATE products
+     SET category_id = COALESCE($2, category_id),
+         name = COALESCE($3, name),
+         description = COALESCE($4, description),
+         price = COALESCE($5, price),
+         is_active = COALESCE($6, is_active)
+     WHERE id = $1`,
+    [
+      id,
+      input.categoryId ?? null,
+      input.name ?? null,
+      input.description ?? null,
+      input.price ?? null,
+      input.isActive ?? null,
+    ],
+  );
+  return rowCount === 1;
+}
+
+export async function deleteProduct(id: number, db: Queryable = pool) {
+  const { rowCount } = await db.query('DELETE FROM products WHERE id = $1', [id]);
+  return rowCount === 1;
+}
+
+export async function setStock(productId: number, stock: number, db: Queryable = pool) {
+  const { rowCount } = await db.query(
+    'UPDATE inventory SET stock = $2, updated_at = now() WHERE product_id = $1',
+    [productId, stock],
+  );
+  return rowCount === 1;
 }
