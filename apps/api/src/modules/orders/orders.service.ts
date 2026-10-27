@@ -1,4 +1,10 @@
-import type { CheckoutInput, OrderDetail } from '@bk-mart/shared';
+import type {
+  CheckoutInput,
+  OrderDetail,
+  OrderSummary,
+  Paginated,
+  PaginationQuery,
+} from '@bk-mart/shared';
 import { isProduction } from '../../config/env.js';
 import { withTransaction } from '../../db/transaction.js';
 import {
@@ -85,4 +91,18 @@ export async function checkout(userId: number, input: CheckoutInput): Promise<Or
 
   await afterOrderPlaced(userId, lines);
   return (await repository.findOrderDetail(orderId, userId))!;
+}
+
+export async function listOrders(
+  userId: number,
+  query: PaginationQuery,
+): Promise<Paginated<OrderSummary>> {
+  const { items, total } = await repository.listUserOrders(userId, query);
+  return { items, total, page: query.page, pageSize: query.pageSize };
+}
+
+export async function getOrder(userId: number, orderId: number): Promise<OrderDetail> {
+  const order = await repository.findOrderDetail(orderId, userId);
+  if (!order) throw notFound('Order not found');
+  return order;
 }

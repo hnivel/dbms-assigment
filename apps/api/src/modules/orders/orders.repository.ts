@@ -166,3 +166,37 @@ export async function findOrderDetail(
     payment: row.payment && { ...row.payment, amount: Number(row.payment.amount) },
   };
 }
+
+export async function listUserOrders(
+  userId: number,
+  { page, pageSize }: { page: number; pageSize: number },
+  db: Queryable = pool,
+) {
+  const { rows } = await db.query<{
+    id: number;
+    status: OrderStatus;
+    total: number;
+    created_at: Date;
+    item_count: number;
+    total_count: number;
+  }>(
+    `SELECT o.id, o.status, o.total, o.created_at,
+            (SELECT sum(quantity)::int FROM order_items WHERE order_id = o.id) AS item_count,
+            count(*) OVER () AS total_count
+     FROM orders o
+     WHERE o.user_id = $1
+     ORDER BY o.created_at DESC, o.id DESC
+     LIMIT $2 OFFSET $3`,
+    [userId, pageSize, (page - 1) * pageSize],
+  );
+  return {
+    items: rows.map((row) => ({
+      id: row.id,
+      status: row.status,
+      total: row.total,
+      itemCount: row.item_count,
+      createdAt: row.created_at.toISOString(),
+    })),
+    total: rows[0]?.total_count ?? 0,
+  };
+}

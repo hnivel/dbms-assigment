@@ -1,5 +1,5 @@
 import type { Request, RequestHandler } from 'express';
-import type { CheckoutInput } from '@bk-mart/shared';
+import type { CheckoutInput, IdParam, PaginationQuery } from '@bk-mart/shared';
 import * as service from './orders.service.js';
 
 const currentUserId = (req: Request) => req.session.user!.id;
@@ -8,4 +8,13 @@ export const checkout: RequestHandler = async (req, res) => {
   res
     .status(201)
     .json(await service.checkout(currentUserId(req), res.locals.body as CheckoutInput));
+};
+
+export const list: RequestHandler = async (req, res) => {
+  res.json(await service.listOrders(currentUserId(req), res.locals.query as PaginationQuery));
+};
+
+export const get: RequestHandler = async (req, res) => {
+  const { id } = res.locals.params as IdParam;
+  res.json(await service.getOrder(currentUserId(req), id));
 };
