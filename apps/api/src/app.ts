@@ -12,6 +12,10 @@ import {
 } from './modules/bestsellers/bestsellers.routes.js';
 import { cartRouter } from './modules/cart/cart.routes.js';
 import { adminCategoriesRouter, categoriesRouter } from './modules/categories/categories.routes.js';
+import {
+  adminFlashSalesRouter,
+  flashSalesRouter,
+} from './modules/flash-sales/flash-sales.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { ordersRouter } from './modules/orders/orders.routes.js';
 import { productsRouter } from './modules/products/products.routes.js';
@@ -36,9 +40,11 @@ export function createApp() {
   api.use('/cart', cartRouter);
   api.use('/orders', ordersRouter);
   api.use('/bestsellers', bestsellersRouter);
+  api.use('/flash-sales', flashSalesRouter);
   api.use('/admin/categories', adminCategoriesRouter);
   api.use('/admin/bestsellers', adminBestsellersRouter);
   api.use('/admin/stats', adminStatsRouter);
+  api.use('/admin/flash-sales', adminFlashSalesRouter);
 
   app.use('/api', api);
   app.use(notFoundHandler);
