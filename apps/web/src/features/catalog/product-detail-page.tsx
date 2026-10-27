@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { AddToCart } from '@/features/cart/add-to-cart';
 import { ApiError } from '@/lib/api-client';
 import { formatPrice } from '@/lib/format';
+import { ReviewsSection } from '@/features/reviews/reviews-section';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { useProduct } from './api';
 import { StockLabel } from './stock-label';
@@ -62,6 +63,8 @@ export function ProductDetailPage() {
           <p className="whitespace-pre-line text-muted-foreground">{data.description}</p>
         </section>
       )}
+
+      <ReviewsSection productId={data.id} />
     </article>
   );
 }
