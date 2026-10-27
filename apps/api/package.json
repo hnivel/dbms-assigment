@@ -11,7 +11,9 @@
     "test": "vitest run",
     "migrate": "tsx --env-file-if-exists=../../.env scripts/migrate.ts",
     "migrate:create": "node-pg-migrate create --migrations-dir migrations --migration-file-language sql",
-    "seed": "tsx --env-file-if-exists=../../.env scripts/seed.ts"
+    "seed": "tsx --env-file-if-exists=../../.env scripts/seed.ts",
+    "demo:flash-sale": "tsx --env-file-if-exists=../../.env scripts/flash-sale-demo.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@bk-mart/shared": "workspace:*",
