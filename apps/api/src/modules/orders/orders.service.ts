@@ -1,4 +1,6 @@
 import type {
+  AdminOrderQuery,
+  AdminOrderSummary,
   CheckoutInput,
   OrderDetail,
   OrderSummary,
@@ -127,4 +129,15 @@ export async function cancelOrder(userId: number, orderId: number): Promise<Orde
     ...lines.map((line) => invalidateProductCache(line.productId)),
   ]).catch((error: unknown) => logger.warn({ err: error }, 'post-cancel Redis update failed'));
   return getOrder(userId, orderId);
+}
+
+export async function listAllOrders(query: AdminOrderQuery): Promise<Paginated<AdminOrderSummary>> {
+  const { items, total } = await repository.listAllOrders(query);
+  return { items, total, page: query.page, pageSize: query.pageSize };
+}
+
+export async function getAnyOrder(orderId: number): Promise<OrderDetail> {
+  const ownerId = await repository.findOrderOwner(orderId);
+  if (ownerId === null) throw notFound('Order not found');
+  return getOrder(ownerId, orderId);
 }

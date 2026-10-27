@@ -35,3 +35,16 @@ export interface OrderDetail extends OrderSummary {
   items: OrderItem[];
   payment: { method: string; status: string; amount: number; paidAt: string | null } | null;
 }
+
+export const adminOrderQuerySchema = z.object({
+  status: orderStatusSchema.optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type AdminOrderQuery = z.infer<typeof adminOrderQuerySchema>;
+
+export interface AdminOrderSummary extends OrderSummary {
+  customerEmail: string;
+}

@@ -1,4 +1,10 @@
-import type { OrderDetail, OrderStatus, PaymentMethod } from '@bk-mart/shared';
+import type {
+  AdminOrderQuery,
+  AdminOrderSummary,
+  OrderDetail,
+  OrderStatus,
+  PaymentMethod,
+} from '@bk-mart/shared';
 import { pool, type Queryable } from '../../db/pool.js';
 
 export interface LockedStock {
@@ -216,4 +222,56 @@ export async function findOrderLines(orderId: number, db: Queryable) {
     [orderId],
   );
   return rows.map((row) => ({ productId: row.product_id, quantity: row.quantity }));
+}
+
+/** Only the filters that are present become conditions (composite WHERE). */
+export async function listAllOrders(query: AdminOrderQuery, db: Queryable = pool) {
+  const conditions: string[] = [];
+  const values: unknown[] = [];
+  const bind = (value: unknown) => {
+    values.push(value);
+    return `$${values.length}`;
+  };
+  if (query.status) conditions.push(`o.status = ${bind(query.status)}`);
+  if (query.from) conditions.push(`o.created_at >= ${bind(query.from)}::date`);
+  if (query.to) conditions.push(`o.created_at < ${bind(query.to)}::date + 1`);
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const limit = bind(query.pageSize);
+  const offset = bind((query.page - 1) * query.pageSize);
+
+  const { rows } = await db.query<{
+    id: number;
+    status: OrderStatus;
+    total: number;
+    created_at: Date;
+    item_count: number;
+    customer_email: string;
+    total_count: number;
+  }>(
+    `SELECT o.id, o.status, o.total, o.created_at, u.email AS customer_email,
+            (SELECT sum(quantity)::int FROM order_items WHERE order_id = o.id) AS item_count,
+            count(*) OVER () AS total_count
+     FROM orders o
+     JOIN users u ON u.id = o.user_id
+     ${where}
+     ORDER BY o.created_at DESC, o.id DESC
+     LIMIT ${limit} OFFSET ${offset}`,
+    values,
+  );
+  const items: AdminOrderSummary[] = rows.map((row) => ({
+    id: row.id,
+    status: row.status,
+    total: row.total,
+    itemCount: row.item_count,
+    createdAt: row.created_at.toISOString(),
+    customerEmail: row.customer_email,
+  }));
+  return { items, total: rows[0]?.total_count ?? 0 };
+}
+
+export async function findOrderOwner(orderId: number, db: Queryable = pool) {
+  const { rows } = await db.query<{ user_id: number }>('SELECT user_id FROM orders WHERE id = $1', [
+    orderId,
+  ]);
+  return rows[0]?.user_id ?? null;
 }
