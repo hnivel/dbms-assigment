@@ -18,3 +18,8 @@ export const get: RequestHandler = async (req, res) => {
   const { id } = res.locals.params as IdParam;
   res.json(await service.getOrder(currentUserId(req), id));
 };
+
+export const cancel: RequestHandler = async (req, res) => {
+  const { id } = res.locals.params as IdParam;
+  res.json(await service.cancelOrder(currentUserId(req), id));
+};

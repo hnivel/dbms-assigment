@@ -106,3 +106,25 @@ export async function getOrder(userId: number, orderId: number): Promise<OrderDe
   if (!order) throw notFound('Order not found');
   return order;
 }
+
+export async function cancelOrder(userId: number, orderId: number): Promise<OrderDetail> {
+  const lines = await withTransaction(async (client) => {
+    const status = await repository.lockUserOrder(orderId, userId, client);
+    if (status === null) throw notFound('Order not found');
+    if (status !== 'pending') throw conflict(`A ${status} order can no longer be cancelled`);
+
+    const lines = await repository.findOrderLines(orderId, client);
+    await repository.setOrderStatus(orderId, 'cancelled', client);
+    await repository.adjustStock(
+      lines.map((line) => ({ ...line, quantity: -line.quantity })),
+      client,
+    );
+    return lines;
+  });
+
+  await Promise.all([
+    addUnitsSold(lines.map((line) => ({ ...line, quantity: -line.quantity }))),
+    ...lines.map((line) => invalidateProductCache(line.productId)),
+  ]).catch((error: unknown) => logger.warn({ err: error }, 'post-cancel Redis update failed'));
+  return getOrder(userId, orderId);
+}

@@ -200,3 +200,20 @@ export async function listUserOrders(
     total: rows[0]?.total_count ?? 0,
   };
 }
+
+/** Locks the order row so a concurrent status change cannot interleave with the cancellation. */
+export async function lockUserOrder(orderId: number, userId: number, db: Queryable) {
+  const { rows } = await db.query<{ status: OrderStatus }>(
+    'SELECT status FROM orders WHERE id = $1 AND user_id = $2 FOR UPDATE',
+    [orderId, userId],
+  );
+  return rows[0]?.status ?? null;
+}
+
+export async function findOrderLines(orderId: number, db: Queryable) {
+  const { rows } = await db.query<{ product_id: number; quantity: number }>(
+    'SELECT product_id, quantity FROM order_items WHERE order_id = $1 ORDER BY product_id',
+    [orderId],
+  );
+  return rows.map((row) => ({ productId: row.product_id, quantity: row.quantity }));
+}

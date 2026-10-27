@@ -10,3 +10,4 @@ ordersRouter.use(requireAuth);
 ordersRouter.post('/', validate('body', checkoutSchema), controller.checkout);
 ordersRouter.get('/', validate('query', paginationQuerySchema), controller.list);
 ordersRouter.get('/:id', validate('params', idParamSchema), controller.get);
+ordersRouter.post('/:id/cancel', validate('params', idParamSchema), controller.cancel);
