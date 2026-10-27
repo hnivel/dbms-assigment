@@ -14,7 +14,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm -r test",
-    "db:up": "docker compose up -d postgres redis",
+    "db:up": "docker compose up -d --wait postgres postgres-replica redis",
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @bk-mart/api migrate up",
     "db:seed": "pnpm --filter @bk-mart/api seed",

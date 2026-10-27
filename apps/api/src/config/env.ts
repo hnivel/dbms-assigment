@@ -12,6 +12,8 @@ const envSchema = z.object({
   PGPASSWORD: z.string().default(''),
   PGDATABASE: z.string().default('bkmart'),
   PG_POOL_MAX: z.coerce.number().int().positive().default(10),
+  PGREAD_HOST: z.string().optional(),
+  PGREAD_PORT: z.coerce.number().int().positive().optional(),
 
   REDIS_HOST: z.string().default('localhost'),
   REDIS_PORT: z.coerce.number().int().positive().default(6379),

@@ -4,7 +4,7 @@ import type {
   ProductSort,
   ProductSummary,
 } from '@bk-mart/shared';
-import { pool, type Queryable } from '../../db/pool.js';
+import { pool, readPool, type Queryable } from '../../db/pool.js';
 
 interface ProductSummaryRow {
   id: number;
@@ -67,7 +67,7 @@ function buildSearchFilter(query: ProductSearchQuery) {
   return { where: conditions.join(' AND '), values, bind };
 }
 
-export async function searchProducts(query: ProductSearchQuery, db: Queryable = pool) {
+export async function searchProducts(query: ProductSearchQuery, db: Queryable = readPool) {
   const { where, values, bind } = buildSearchFilter(query);
   const limit = bind(query.pageSize);
   const offset = bind((query.page - 1) * query.pageSize);

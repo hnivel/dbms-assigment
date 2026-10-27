@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
-import { pool } from './db/pool.js';
+import { pool, readPool } from './db/pool.js';
 import { logger } from './lib/logger.js';
 import { redis } from './redis/client.js';
 
@@ -12,7 +12,7 @@ const server = createApp().listen(env.API_PORT, () => {
 async function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down`);
   server.close();
-  await Promise.allSettled([pool.end(), redis.close()]);
+  await Promise.allSettled([pool.end(), readPool.end(), redis.close()]);
   process.exit(0);
 }
 
