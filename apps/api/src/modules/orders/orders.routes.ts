@@ -4,6 +4,7 @@ import {
   checkoutSchema,
   idParamSchema,
   paginationQuerySchema,
+  updateOrderStatusSchema,
 } from '@bk-mart/shared';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
@@ -21,3 +22,9 @@ ordersRouter.post('/:id/cancel', validate('params', idParamSchema), controller.c
 adminOrdersRouter.use(requireRole('admin'));
 adminOrdersRouter.get('/', validate('query', adminOrderQuerySchema), controller.listAll);
 adminOrdersRouter.get('/:id', validate('params', idParamSchema), controller.getAny);
+adminOrdersRouter.patch(
+  '/:id/status',
+  validate('params', idParamSchema),
+  validate('body', updateOrderStatusSchema),
+  controller.updateStatus,
+);

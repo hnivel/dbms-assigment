@@ -54,3 +54,44 @@ describe('admin order list', () => {
     await expect(orders.getAnyOrder(0)).rejects.toMatchObject({ status: 404 });
   });
 });
+
+const stockOf = async () =>
+  (
+    await pool.query<{ stock: number }>('SELECT stock FROM inventory WHERE product_id = $1', [
+      productId,
+    ])
+  ).rows[0]!.stock;
+
+describe('admin order status', () => {
+  it('collects the payment of a cash-on-delivery order and ships it to delivery', async () => {
+    const order = await placeOrder('cod');
+    expect((await orders.updateOrderStatus(order.id, 'paid')).payment).toMatchObject({
+      method: 'cod',
+      status: 'succeeded',
+    });
+    await orders.updateOrderStatus(order.id, 'shipped');
+    expect((await orders.updateOrderStatus(order.id, 'delivered')).status).toBe('delivered');
+
+    await expect(orders.updateOrderStatus(order.id, 'cancelled')).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it('refuses to skip steps', async () => {
+    const order = await placeOrder('cod');
+    await expect(orders.updateOrderStatus(order.id, 'shipped')).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it('returns the stock and refunds the payment when a paid order is cancelled', async () => {
+    const order = await placeOrder('card');
+    const stockAfterOrder = await stockOf();
+
+    const cancelled = await orders.updateOrderStatus(order.id, 'cancelled');
+
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.payment?.status).toBe('refunded');
+    expect(await stockOf()).toBe(stockAfterOrder + 1);
+  });
+});

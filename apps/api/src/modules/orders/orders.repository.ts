@@ -275,3 +275,16 @@ export async function findOrderOwner(orderId: number, db: Queryable = pool) {
   ]);
   return rows[0]?.user_id ?? null;
 }
+
+/** Locks the order row so concurrent status changes are applied one at a time. */
+export async function lockOrder(orderId: number, db: Queryable) {
+  const { rows } = await db.query<{ status: OrderStatus; total: number }>(
+    'SELECT status, total FROM orders WHERE id = $1 FOR UPDATE',
+    [orderId],
+  );
+  return rows[0] ?? null;
+}
+
+export async function refundPayment(orderId: number, db: Queryable) {
+  await db.query("UPDATE payments SET status = 'refunded' WHERE order_id = $1", [orderId]);
+}

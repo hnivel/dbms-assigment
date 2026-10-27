@@ -48,3 +48,6 @@ export type AdminOrderQuery = z.infer<typeof adminOrderQuerySchema>;
 export interface AdminOrderSummary extends OrderSummary {
   customerEmail: string;
 }
+
+export const updateOrderStatusSchema = z.object({ status: orderStatusSchema });
+export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;

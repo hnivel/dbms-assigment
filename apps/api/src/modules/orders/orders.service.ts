@@ -3,6 +3,7 @@ import type {
   AdminOrderSummary,
   CheckoutInput,
   OrderDetail,
+  OrderStatus,
   OrderSummary,
   Paginated,
   PaginationQuery,
@@ -140,4 +141,46 @@ export async function getAnyOrder(orderId: number): Promise<OrderDetail> {
   const ownerId = await repository.findOrderOwner(orderId);
   if (ownerId === null) throw notFound('Order not found');
   return getOrder(ownerId, orderId);
+}
+
+const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  pending: ['paid', 'cancelled'],
+  paid: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+  delivered: [],
+  cancelled: [],
+};
+
+export async function updateOrderStatus(orderId: number, next: OrderStatus): Promise<OrderDetail> {
+  const returnedLines = await withTransaction(async (client) => {
+    const order = await repository.lockOrder(orderId, client);
+    if (!order) throw notFound('Order not found');
+    if (!ALLOWED_TRANSITIONS[order.status].includes(next)) {
+      throw conflict(`A ${order.status} order cannot become ${next}`);
+    }
+
+    // Only cash-on-delivery orders are still pending, so their payment is collected now.
+    if (next === 'paid') {
+      await repository.insertPayment({ orderId, method: 'cod', amount: order.total }, client);
+    }
+    let lines: { productId: number; quantity: number }[] = [];
+    if (next === 'cancelled') {
+      lines = await repository.findOrderLines(orderId, client);
+      await repository.adjustStock(
+        lines.map((line) => ({ ...line, quantity: -line.quantity })),
+        client,
+      );
+      if (order.status === 'paid') await repository.refundPayment(orderId, client);
+    }
+    await repository.setOrderStatus(orderId, next, client);
+    return lines;
+  });
+
+  if (returnedLines.length > 0) {
+    await Promise.all([
+      addUnitsSold(returnedLines.map((line) => ({ ...line, quantity: -line.quantity }))),
+      ...returnedLines.map((line) => invalidateProductCache(line.productId)),
+    ]).catch((error: unknown) => logger.warn({ err: error }, 'post-cancel Redis update failed'));
+  }
+  return getAnyOrder(orderId);
 }
