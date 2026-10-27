@@ -1,0 +1,45 @@
+import { z } from 'zod';
+
+export const productSortSchema = z.enum(['price_asc', 'price_desc', 'newest', 'rating']);
+export type ProductSort = z.infer<typeof productSortSchema>;
+
+const optionalPrice = z.coerce.number().nonnegative().optional();
+
+export const productSearchQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(100).optional(),
+    categoryId: z.coerce.number().int().positive().optional(),
+    minPrice: optionalPrice,
+    maxPrice: optionalPrice,
+    inStock: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .default(false),
+    sort: productSortSchema.default('newest'),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(48).default(12),
+  })
+  .refine(
+    ({ minPrice, maxPrice }) =>
+      minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice,
+    { message: 'minPrice must not exceed maxPrice', path: ['minPrice'] },
+  );
+export type ProductSearchQuery = z.infer<typeof productSearchQuerySchema>;
+
+export const productSummarySchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  price: z.number(),
+  categoryId: z.number().int(),
+  categoryName: z.string(),
+  stock: z.number().int(),
+  averageRating: z.number().nullable(),
+  reviewCount: z.number().int(),
+});
+export type ProductSummary = z.infer<typeof productSummarySchema>;
+
+export const productDetailSchema = productSummarySchema.extend({
+  description: z.string(),
+  createdAt: z.string(),
+});
+export type ProductDetail = z.infer<typeof productDetailSchema>;

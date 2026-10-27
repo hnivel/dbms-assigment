@@ -1,0 +1,12 @@
+/** Every Redis key used by the API, with its expiry (see PLAN.md section 4.2). */
+export const redisKeys = {
+  cart: (userId: number) => `cart:${userId}`,
+  productDetail: (productId: number) => `cache:product:${productId}`,
+  productSearch: (queryHash: string) => `cache:search:${queryHash}`,
+};
+
+export const ttlSeconds = {
+  cart: 7 * 24 * 60 * 60,
+  productDetail: 5 * 60,
+  productSearch: 60,
+};
