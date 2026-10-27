@@ -43,3 +43,16 @@ export const productDetailSchema = productSummarySchema.extend({
   createdAt: z.string(),
 });
 export type ProductDetail = z.infer<typeof productDetailSchema>;
+
+export const bestSellersQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+export type BestSellersQuery = z.infer<typeof bestSellersQuerySchema>;
+
+export interface BestSeller {
+  productId: number;
+  name: string;
+  price: number;
+  stock: number;
+  unitsSold: number;
+}
