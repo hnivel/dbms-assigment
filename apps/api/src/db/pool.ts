@@ -15,6 +15,23 @@ export const pool = new pg.Pool({
   max: env.PG_POOL_MAX,
 });
 
-pool.on('error', (error) => logger.error({ err: error }, 'idle PostgreSQL client error'));
+/** Hot standby for read-only queries that tolerate replication lag; the primary when none is set. */
+export const readPool = new pg.Pool({
+  host: env.PGREAD_HOST ?? env.PGHOST,
+  port: env.PGREAD_PORT ?? env.PGPORT,
+  user: env.PGUSER,
+  password: env.PGPASSWORD,
+  database: env.PGDATABASE,
+  max: env.PG_POOL_MAX,
+});
+
+for (const [name, client] of [
+  ['primary', pool],
+  ['replica', readPool],
+] as const) {
+  client.on('error', (error) =>
+    logger.error({ err: error }, `idle PostgreSQL ${name} client error`),
+  );
+}
 
 export type Queryable = pg.Pool | pg.PoolClient;

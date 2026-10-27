@@ -1,0 +1,84 @@
+import { z } from 'zod';
+
+export const productSortSchema = z.enum(['price_asc', 'price_desc', 'newest', 'rating']);
+export type ProductSort = z.infer<typeof productSortSchema>;
+
+const optionalPrice = z.coerce.number().nonnegative().optional();
+
+export const productSearchQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(100).optional(),
+    categoryId: z.coerce.number().int().positive().optional(),
+    minPrice: optionalPrice,
+    maxPrice: optionalPrice,
+    inStock: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .default(false),
+    sort: productSortSchema.default('newest'),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(48).default(12),
+  })
+  .refine(
+    ({ minPrice, maxPrice }) =>
+      minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice,
+    { message: 'minPrice must not exceed maxPrice', path: ['minPrice'] },
+  );
+export type ProductSearchQuery = z.infer<typeof productSearchQuerySchema>;
+
+export const productSummarySchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  price: z.number(),
+  categoryId: z.number().int(),
+  categoryName: z.string(),
+  stock: z.number().int(),
+  averageRating: z.number().nullable(),
+  reviewCount: z.number().int(),
+});
+export type ProductSummary = z.infer<typeof productSummarySchema>;
+
+export const productDetailSchema = productSummarySchema.extend({
+  description: z.string(),
+  createdAt: z.string(),
+});
+export type ProductDetail = z.infer<typeof productDetailSchema>;
+
+export const bestSellersQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+export type BestSellersQuery = z.infer<typeof bestSellersQuerySchema>;
+
+export interface BestSeller {
+  productId: number;
+  name: string;
+  price: number;
+  stock: number;
+  unitsSold: number;
+}
+
+export const createProductSchema = z.object({
+  categoryId: z.number().int().positive(),
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(5_000).default(''),
+  price: z.number().nonnegative().max(1_000_000_000),
+  stock: z.number().int().min(0).default(0),
+  isActive: z.boolean().default(true),
+});
+export type CreateProductInput = z.infer<typeof createProductSchema>;
+
+export const updateProductSchema = createProductSchema.omit({ stock: true }).partial();
+export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+
+export const updateStockSchema = z.object({ stock: z.number().int().min(0) });
+export type UpdateStockInput = z.infer<typeof updateStockSchema>;
+
+export interface AdminProduct {
+  id: number;
+  categoryId: number;
+  name: string;
+  description: string;
+  price: number;
+  stock: number;
+  isActive: boolean;
+}

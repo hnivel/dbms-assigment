@@ -5,6 +5,7 @@ import { logger } from '../lib/logger.js';
 
 const PG_UNIQUE_VIOLATION = '23505';
 const PG_FOREIGN_KEY_VIOLATION = '23503';
+const PG_RESTRICT_VIOLATION = '23001';
 const PG_CHECK_VIOLATION = '23514';
 
 export const notFoundHandler: RequestHandler = (req, _res, next) => {
@@ -27,7 +28,7 @@ function toAppError(error: unknown): AppError {
   const pgCode = (error as { code?: string }).code;
   if (pgCode === PG_UNIQUE_VIOLATION)
     return new AppError(409, 'CONFLICT', 'Resource already exists');
-  if (pgCode === PG_FOREIGN_KEY_VIOLATION)
+  if (pgCode === PG_FOREIGN_KEY_VIOLATION || pgCode === PG_RESTRICT_VIOLATION)
     return new AppError(409, 'CONFLICT', 'Resource is referenced by other data');
   if (pgCode === PG_CHECK_VIOLATION) return new AppError(400, 'BAD_REQUEST', 'Constraint violated');
 

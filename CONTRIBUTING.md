@@ -27,6 +27,7 @@ pnpm dev              # API on port 3000, web app on http://localhost:5173
 Notes:
 
 - The databases listen on the default host ports **5432** (PostgreSQL) and **6379** (Redis). If another project already uses them, stop it or change `PGPORT` / `REDIS_PORT` in `.env`.
+- A read-only PostgreSQL replica listens on **5433** and serves product search. Remove `PGREAD_HOST` / `PGREAD_PORT` from `.env` to read from the primary instead.
 - The seeded admin account is `admin@bkmart.local`; its password is the `SEED_ADMIN_PASSWORD` value in your own `.env`.
 - Never paste passwords, `.env` contents or session cookies into chats, issues, screenshots or commits.
 
@@ -37,10 +38,13 @@ Notes:
 | `pnpm dev` | Runs the API (auto-restart) and the web app (hot reload) |
 | `pnpm typecheck` | TypeScript check in every workspace |
 | `pnpm lint` / `pnpm format` | ESLint / Prettier on the whole repository |
-| `pnpm test` | All tests (Vitest) |
+| `pnpm test` | Unit tests (Vitest, no database needed) |
+| `pnpm --filter @bk-mart/api test:integration` | Integration tests against the running databases (checkout, cancel, flash sale) |
+| `pnpm --filter @bk-mart/api demo:flash-sale` | Scenario 5 demo: 200 simultaneous buyers for 50 units in each mode |
 | `pnpm build` | Production build of the API and the web app |
 | `pnpm db:up` / `pnpm db:down` | Start / stop the databases (data is kept in Docker volumes) |
 | `pnpm db:migrate` | Apply pending migrations |
+| `pnpm db:seed full` | On an empty database: 10,000 products, 2,000 customers, 50,000 orders and 30,000 reviews for the demos (about 10 s); `pnpm db:seed` alone creates a small catalogue |
 | `pnpm --filter @bk-mart/api migrate down` | Undo the last migration |
 | `pnpm --filter @bk-mart/api migrate:create <name>` | Create a new SQL migration file |
 | `docker compose down -v` | Delete the databases completely (then migrate and seed again) |

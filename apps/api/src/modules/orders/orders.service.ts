@@ -1,0 +1,186 @@
+import type {
+  AdminOrderQuery,
+  AdminOrderSummary,
+  CheckoutInput,
+  OrderDetail,
+  OrderStatus,
+  OrderSummary,
+  Paginated,
+  PaginationQuery,
+} from '@bk-mart/shared';
+import { isProduction } from '../../config/env.js';
+import { withTransaction } from '../../db/transaction.js';
+import {
+  badRequest,
+  conflict,
+  notFound,
+  paymentFailed,
+  tooManyRequests,
+} from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
+import { redis } from '../../redis/client.js';
+import { redisKeys, ttlSeconds } from '../../redis/keys.js';
+import { addUnitsSold } from '../bestsellers/bestsellers.store.js';
+import { clearCart, readCart } from '../cart/cart.store.js';
+import { invalidateProductCache } from '../products/products.service.js';
+import * as repository from './orders.repository.js';
+
+const CHECKOUTS_PER_MINUTE = 5;
+
+const toCents = (amount: number) => Math.round(amount * 100);
+
+async function enforceCheckoutRateLimit(userId: number) {
+  const key = redisKeys.checkoutRate(userId, Math.floor(Date.now() / 60_000));
+  const [attempts] = await redis
+    .multi()
+    .incr(key)
+    .expire(key, ttlSeconds.checkoutRate, 'NX')
+    .exec();
+  if (Number(attempts) > CHECKOUTS_PER_MINUTE) {
+    throw tooManyRequests('Too many checkout attempts, try again in a minute');
+  }
+}
+
+/** Redis is only touched after COMMIT, so it never reflects an order that does not exist. */
+async function afterOrderPlaced(userId: number, lines: repository.OrderLine[]) {
+  await Promise.all([
+    clearCart(userId),
+    addUnitsSold(lines),
+    ...lines.map((line) => invalidateProductCache(line.productId)),
+  ]).catch((error: unknown) => logger.warn({ err: error }, 'post-checkout Redis update failed'));
+}
+
+export async function checkout(userId: number, input: CheckoutInput): Promise<OrderDetail> {
+  await enforceCheckoutRateLimit(userId);
+  const cart = await readCart(userId);
+  if (cart.size === 0) throw badRequest('Cart is empty');
+
+  const { orderId, lines } = await withTransaction(async (client) => {
+    if (
+      input.addressId !== null &&
+      !(await repository.addressBelongsToUser(input.addressId, userId, client))
+    ) {
+      throw notFound('Address not found');
+    }
+
+    const stock = await repository.lockInventory([...cart.keys()], client);
+    const lines = [...cart].map(([productId, quantity]) => {
+      const product = stock.get(productId);
+      if (!product || !product.isActive) {
+        throw conflict(`Product ${productId} is no longer available`);
+      }
+      if (product.stock < quantity) {
+        throw conflict(`Only ${product.stock} left of ${product.name}`);
+      }
+      return { productId, quantity, unitPrice: product.price };
+    });
+    const total =
+      lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0) / 100;
+
+    const orderId = await repository.insertOrder(
+      { userId, addressId: input.addressId, total },
+      client,
+    );
+    await repository.insertOrderItems(orderId, lines, client);
+    await repository.adjustStock(lines, client);
+
+    if (input.paymentMethod === 'card') {
+      if (input.simulatePaymentFailure && !isProduction) throw paymentFailed();
+      await repository.insertPayment({ orderId, method: 'card', amount: total }, client);
+      await repository.setOrderStatus(orderId, 'paid', client);
+    }
+    return { orderId, lines };
+  });
+
+  await afterOrderPlaced(userId, lines);
+  return (await repository.findOrderDetail(orderId, userId))!;
+}
+
+export async function listOrders(
+  userId: number,
+  query: PaginationQuery,
+): Promise<Paginated<OrderSummary>> {
+  const { items, total } = await repository.listUserOrders(userId, query);
+  return { items, total, page: query.page, pageSize: query.pageSize };
+}
+
+export async function getOrder(userId: number, orderId: number): Promise<OrderDetail> {
+  const order = await repository.findOrderDetail(orderId, userId);
+  if (!order) throw notFound('Order not found');
+  return order;
+}
+
+export async function cancelOrder(userId: number, orderId: number): Promise<OrderDetail> {
+  const lines = await withTransaction(async (client) => {
+    const status = await repository.lockUserOrder(orderId, userId, client);
+    if (status === null) throw notFound('Order not found');
+    if (status !== 'pending') throw conflict(`A ${status} order can no longer be cancelled`);
+
+    const lines = await repository.findOrderLines(orderId, client);
+    await repository.setOrderStatus(orderId, 'cancelled', client);
+    await repository.adjustStock(
+      lines.map((line) => ({ ...line, quantity: -line.quantity })),
+      client,
+    );
+    return lines;
+  });
+
+  await Promise.all([
+    addUnitsSold(lines.map((line) => ({ ...line, quantity: -line.quantity }))),
+    ...lines.map((line) => invalidateProductCache(line.productId)),
+  ]).catch((error: unknown) => logger.warn({ err: error }, 'post-cancel Redis update failed'));
+  return getOrder(userId, orderId);
+}
+
+export async function listAllOrders(query: AdminOrderQuery): Promise<Paginated<AdminOrderSummary>> {
+  const { items, total } = await repository.listAllOrders(query);
+  return { items, total, page: query.page, pageSize: query.pageSize };
+}
+
+export async function getAnyOrder(orderId: number): Promise<OrderDetail> {
+  const ownerId = await repository.findOrderOwner(orderId);
+  if (ownerId === null) throw notFound('Order not found');
+  return getOrder(ownerId, orderId);
+}
+
+const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  pending: ['paid', 'cancelled'],
+  paid: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+  delivered: [],
+  cancelled: [],
+};
+
+export async function updateOrderStatus(orderId: number, next: OrderStatus): Promise<OrderDetail> {
+  const returnedLines = await withTransaction(async (client) => {
+    const order = await repository.lockOrder(orderId, client);
+    if (!order) throw notFound('Order not found');
+    if (!ALLOWED_TRANSITIONS[order.status].includes(next)) {
+      throw conflict(`A ${order.status} order cannot become ${next}`);
+    }
+
+    // Only cash-on-delivery orders are still pending, so their payment is collected now.
+    if (next === 'paid') {
+      await repository.insertPayment({ orderId, method: 'cod', amount: order.total }, client);
+    }
+    let lines: { productId: number; quantity: number }[] = [];
+    if (next === 'cancelled') {
+      lines = await repository.findOrderLines(orderId, client);
+      await repository.adjustStock(
+        lines.map((line) => ({ ...line, quantity: -line.quantity })),
+        client,
+      );
+      if (order.status === 'paid') await repository.refundPayment(orderId, client);
+    }
+    await repository.setOrderStatus(orderId, next, client);
+    return lines;
+  });
+
+  if (returnedLines.length > 0) {
+    await Promise.all([
+      addUnitsSold(returnedLines.map((line) => ({ ...line, quantity: -line.quantity }))),
+      ...returnedLines.map((line) => invalidateProductCache(line.productId)),
+    ]).catch((error: unknown) => logger.warn({ err: error }, 'post-cancel Redis update failed'));
+  }
+  return getAnyOrder(orderId);
+}
