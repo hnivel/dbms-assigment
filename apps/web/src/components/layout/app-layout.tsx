@@ -9,10 +9,9 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn('text-sm hover:text-foreground', isActive ? 'font-medium' : 'text-muted-foreground');
 
 /** Search box that sends the keyword to the product listing, keeping its other filters out of the way. */
-function HeaderSearch() {
+function SearchForm({ initialKeyword }: { initialKeyword: string }) {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const [keyword, setKeyword] = useState(params.get('q') ?? '');
+  const [keyword, setKeyword] = useState(initialKeyword);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -31,6 +30,13 @@ function HeaderSearch() {
       />
     </form>
   );
+}
+
+function HeaderSearch() {
+  const [params] = useSearchParams();
+  const q = params.get('q') ?? '';
+  // Re-mount when the keyword changes elsewhere (e.g. "Clear all filters") so the box follows the URL.
+  return <SearchForm key={q} initialKeyword={q} />;
 }
 
 export function AppLayout() {

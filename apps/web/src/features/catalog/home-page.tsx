@@ -1,13 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
-import type { Category, Paginated } from '@bk-mart/shared';
+import { Link } from 'react-router';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
-import { api } from '@/lib/api-client';
+import { useCategories } from './api';
 
 export function HomePage() {
-  const categories = useQuery({
-    queryKey: ['categories', { page: 1 }],
-    queryFn: () => api.get<Paginated<Category>>('/categories?pageSize=50'),
-  });
+  const categories = useCategories();
 
   return (
     <section className="space-y-4">
@@ -19,11 +15,13 @@ export function HomePage() {
       {categories.data && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
           {categories.data.items.map((category) => (
-            <Card key={category.id}>
-              <CardHeader>
-                <CardTitle className="text-base">{category.name}</CardTitle>
-              </CardHeader>
-            </Card>
+            <Link key={category.id} to={`/products?categoryId=${category.id}`}>
+              <Card className="transition-shadow hover:shadow-md">
+                <CardHeader>
+                  <CardTitle className="text-base">{category.name}</CardTitle>
+                </CardHeader>
+              </Card>
+            </Link>
           ))}
         </div>
       )}
