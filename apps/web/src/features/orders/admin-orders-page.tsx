@@ -9,6 +9,7 @@ import { formatDateTime, formatPrice } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useAdminOrders } from './admin-api';
 import { STATUS_LABELS } from './order-status';
+import { NextStepButton } from './admin-status-actions';
 import { OrderStatusBadge } from './order-status-badge';
 
 const selectClass =
@@ -161,6 +162,9 @@ export function AdminOrdersPage() {
                   <th className="px-4 py-3 text-right font-medium">Items</th>
                   <th className="px-4 py-3 text-right font-medium">Total</th>
                   <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">
+                    <span className="sr-only">Next step</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -177,6 +181,9 @@ export function AdminOrdersPage() {
                     <td className="px-4 py-3 text-right font-medium">{formatPrice(order.total)}</td>
                     <td className="px-4 py-3">
                       <OrderStatusBadge status={order.status} />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <NextStepButton id={order.id} status={order.status} />
                     </td>
                   </tr>
                 ))}
@@ -196,6 +203,7 @@ export function AdminOrdersPage() {
                   <span className="text-muted-foreground">{formatDateTime(order.createdAt)}</span>
                   <span className="font-medium">{formatPrice(order.total)}</span>
                 </div>
+                <NextStepButton id={order.id} status={order.status} />
               </li>
             ))}
           </ul>

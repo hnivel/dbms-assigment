@@ -1,6 +1,7 @@
 import { Link, useLocation, useParams } from 'react-router';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { useAdminOrder } from './admin-api';
+import { StatusPanel } from './admin-status-actions';
 import { OrderHeader, OrderItemsCard, OrderLoader, PaymentCard } from './order-sections';
 
 export function AdminOrderDetailPage() {
@@ -39,7 +40,10 @@ export function AdminOrderDetailPage() {
 
           <div className="grid gap-6 lg:grid-cols-[1fr_18rem] lg:items-start">
             <OrderItemsCard order={data} />
-            <PaymentCard order={data} />
+            <div className="space-y-6">
+              <StatusPanel order={data} />
+              <PaymentCard order={data} />
+            </div>
           </div>
         </article>
       )}
