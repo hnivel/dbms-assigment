@@ -1,8 +1,10 @@
+import { ShoppingCart } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCurrentUser, useLogout } from '@/features/auth/api';
+import { useCart } from '@/features/cart/api';
 import { cn } from '@/lib/utils';
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -29,6 +31,23 @@ function SearchForm({ initialKeyword }: { initialKeyword: string }) {
         aria-label="Search products"
       />
     </form>
+  );
+}
+
+function CartLink() {
+  const { data: cart } = useCart();
+  const count = cart?.itemCount ?? 0;
+  return (
+    <Button variant="ghost" size="sm" asChild>
+      <Link to="/cart" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
+        <ShoppingCart />
+        {count > 0 && (
+          <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+            {count}
+          </span>
+        )}
+      </Link>
+    </Button>
   );
 }
 
@@ -60,6 +79,7 @@ export function AppLayout() {
           <div className="ml-auto flex items-center gap-3 text-sm">
             {user ? (
               <>
+                <CartLink />
                 <span className="text-muted-foreground">
                   Hi, {user.fullName}
                   {user.role === 'admin' && (
