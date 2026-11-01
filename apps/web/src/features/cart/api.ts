@@ -5,7 +5,7 @@ import { api } from '@/lib/api-client';
 
 export const cartKey = ['cart'] as const;
 
-const emptyCart: Cart = { items: [], itemCount: 0, total: 0 };
+export const emptyCart: Cart = { items: [], itemCount: 0, total: 0 };
 
 /** Guests have no cart, so nothing is fetched until the session check finds a user. */
 export function useCart() {

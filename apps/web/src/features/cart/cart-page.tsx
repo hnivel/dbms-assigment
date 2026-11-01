@@ -168,8 +168,17 @@ export function CartPage() {
             </div>
             {hasUnavailable && (
               <p className="text-sm text-destructive">
-                Unavailable items are not counted in the total.
+                Unavailable items are not counted in the total. Update or remove them to check out.
               </p>
+            )}
+            {hasUnavailable ? (
+              <Button size="lg" className="w-full" disabled>
+                Proceed to checkout
+              </Button>
+            ) : (
+              <Button size="lg" className="w-full" asChild>
+                <Link to="/checkout">Proceed to checkout</Link>
+              </Button>
             )}
             <p className="text-xs text-muted-foreground">
               Your cart is kept for 7 days after your last change.

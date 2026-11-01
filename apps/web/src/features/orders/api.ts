@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { OrderDetail, OrderSummary, Paginated } from '@bk-mart/shared';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CheckoutInput, OrderDetail, OrderSummary, Paginated } from '@bk-mart/shared';
+import { cartKey, emptyCart } from '@/features/cart/api';
 import { api, ApiError } from '@/lib/api-client';
 
 export const ORDERS_PAGE_SIZE = 10;
@@ -23,5 +24,34 @@ export function useOrder(id: number) {
     // Someone else's order is a 404 too, and neither appears on a retry.
     retry: (failures, error) =>
       !(error instanceof ApiError && error.status === 404) && failures < 1,
+  });
+}
+
+/** Stock, ratings and best sellers all move when an order is placed or cancelled. */
+function useRefreshAfterStockChange() {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ordersKey }),
+      queryClient.invalidateQueries({ queryKey: ['products'] }),
+      queryClient.invalidateQueries({ queryKey: ['product'] }),
+      queryClient.invalidateQueries({ queryKey: ['bestsellers'] }),
+    ]);
+}
+
+export function usePlaceOrder() {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshAfterStockChange();
+  return useMutation({
+    mutationFn: (input: CheckoutInput) => api.post<OrderDetail>('/orders', input),
+    onSuccess: (order) => {
+      // The API empties the cart in the same request.
+      queryClient.setQueryData(cartKey, emptyCart);
+      queryClient.setQueryData(orderKey(order.id), order);
+      // Not awaited: the order page can open while listings refetch in the background.
+      void refresh();
+    },
+    // A 409 means stock changed since the cart was loaded, so show the current cart.
+    onError: () => queryClient.invalidateQueries({ queryKey: cartKey }),
   });
 }
