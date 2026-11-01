@@ -87,7 +87,7 @@ export function ReviewsSection({ productId }: { productId: number }) {
       </div>
 
       {writing && (
-        <div className="rounded-xl border p-4">
+        <div className="rounded-xl border bg-card p-4">
           <p className="mb-3 text-sm text-muted-foreground">
             Only customers who have received this product can review it.
           </p>
@@ -127,7 +127,7 @@ export function ReviewsSection({ productId }: { productId: number }) {
       {reviews.data && reviews.data.items.length > 0 && (
         <ul className={cn('space-y-3', reviews.isPlaceholderData && 'opacity-60')}>
           {reviews.data.items.map((review) => (
-            <li key={review.id} className="rounded-xl border p-4">
+            <li key={review.id} className="rounded-xl border bg-card p-4">
               {editingId === review.id ? (
                 <ReviewForm
                   initial={{ rating: review.rating, body: review.body }}

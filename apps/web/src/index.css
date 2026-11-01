@@ -4,25 +4,32 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --radius: 0.75rem;
+  /* Cool off-white page so white cards stand out, like a shop front. */
+  --background: oklch(0.975 0.006 250);
+  --foreground: oklch(0.21 0.03 260);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.21 0.03 260);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.21 0.03 260);
+  /* BK blue, dark enough for white button text to pass WCAG AA. */
+  --primary: oklch(0.52 0.16 252);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.95 0.025 250);
+  --secondary-foreground: oklch(0.38 0.13 255);
+  --muted: oklch(0.955 0.008 250);
+  --muted-foreground: oklch(0.5 0.025 258);
+  --accent: oklch(0.95 0.025 250);
+  --accent-foreground: oklch(0.38 0.13 255);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: oklch(0.91 0.012 250);
+  --input: oklch(0.88 0.015 250);
+  --ring: oklch(0.6 0.15 252);
+  /* Shop-specific colours: prices, stock levels and ratings. */
+  --price: oklch(0.56 0.2 35);
+  --success: oklch(0.52 0.13 155);
+  --warning: oklch(0.56 0.14 60);
+  --rating: oklch(0.77 0.16 75);
 }
 
 @theme inline {
@@ -48,6 +55,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-price: var(--price);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-rating: var(--rating);
 }
 
 @layer base {

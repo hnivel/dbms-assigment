@@ -17,7 +17,7 @@ const SORT_LABELS: Record<ProductSort, string> = {
 };
 
 const selectClass =
-  'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
+  'h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
 
 type ParamPatch = Record<string, string | undefined>;
 
@@ -54,7 +54,7 @@ function PriceRange({
   return (
     <form onSubmit={submit} className="space-y-1.5" noValidate>
       <Label htmlFor="min-price">Price (VND)</Label>
-      <div className="flex items-center gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <Input
           id="min-price"
           type="number"
@@ -74,7 +74,7 @@ function PriceRange({
           value={max}
           onChange={(event) => setMax(event.target.value)}
         />
-        <Button type="submit" variant="outline" size="sm">
+        <Button type="submit" variant="outline" size="sm" className="col-span-2">
           Apply
         </Button>
       </div>
@@ -133,7 +133,10 @@ export function ProductsPage() {
 
   return (
     <div className="grid gap-6 md:grid-cols-[220px_1fr]">
-      <aside className="space-y-4" aria-label="Filters">
+      <aside
+        className="h-fit space-y-4 rounded-xl border bg-card p-4 shadow-xs"
+        aria-label="Filters"
+      >
         <div className="space-y-1.5">
           <Label htmlFor="category">Category</Label>
           <select
@@ -164,7 +167,7 @@ export function ProductsPage() {
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
-            className="size-4"
+            className="size-4 accent-primary"
             checked={query.inStock}
             onChange={(event) =>
               updateParams({ inStock: event.target.checked ? 'true' : undefined })
@@ -237,7 +240,7 @@ export function ProductsPage() {
             ) : (
               <div
                 className={cn(
-                  'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3',
+                  'grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3',
                   products.isPlaceholderData && 'opacity-60',
                 )}
               >

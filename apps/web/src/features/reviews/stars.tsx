@@ -5,7 +5,7 @@ const stars = Array.from({ length: STAR_COUNT }, (_, index) => index + 1);
 
 export function Stars({ value }: { value: number }) {
   return (
-    <span className="text-amber-500" role="img" aria-label={`${value} out of ${STAR_COUNT} stars`}>
+    <span className="text-rating" role="img" aria-label={`${value} out of ${STAR_COUNT} stars`}>
       {'★'.repeat(value)}
       {'☆'.repeat(STAR_COUNT - value)}
     </span>
@@ -31,7 +31,7 @@ export function StarPicker({
           onClick={() => onChange(star)}
           className={cn(
             'text-2xl leading-none outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-            star <= value ? 'text-amber-500' : 'text-muted-foreground/40',
+            star <= value ? 'text-rating' : 'text-muted-foreground/40',
           )}
         >
           ★

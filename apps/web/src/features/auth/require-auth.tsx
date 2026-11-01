@@ -26,7 +26,7 @@ export function RequireAuth({ role }: RequireAuthProps) {
       <div className="mt-16 text-center">
         <h1 className="text-2xl font-semibold">Access denied</h1>
         <p className="mt-1 text-muted-foreground">You do not have permission to see this page.</p>
-        <Link to="/" className="mt-2 inline-block underline">
+        <Link to="/" className="mt-2 inline-block text-primary underline">
           Back to the shop
         </Link>
       </div>

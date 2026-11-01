@@ -1,4 +1,4 @@
-import { ShoppingCart } from 'lucide-react';
+import { Search, ShoppingBag, ShoppingCart } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { useCart } from '@/features/cart/api';
 import { cn } from '@/lib/utils';
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  cn('text-sm hover:text-foreground', isActive ? 'font-medium' : 'text-muted-foreground');
+  cn('text-sm hover:text-primary', isActive ? 'font-medium text-primary' : 'text-muted-foreground');
 
 /** Search box that sends the keyword to the product listing, keeping its other filters out of the way. */
 function SearchForm({ initialKeyword }: { initialKeyword: string }) {
@@ -22,13 +22,23 @@ function SearchForm({ initialKeyword }: { initialKeyword: string }) {
   };
 
   return (
-    <form onSubmit={submit} role="search" className="flex-1 sm:max-w-sm">
+    <form
+      onSubmit={submit}
+      role="search"
+      // Own full-width row on phones, between the logo and the account links from sm up.
+      className="relative order-last w-full sm:order-none sm:w-auto sm:max-w-md sm:flex-1"
+    >
+      <Search
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+      />
       <Input
         type="search"
         value={keyword}
         onChange={(event) => setKeyword(event.target.value)}
-        placeholder="Search products..."
+        placeholder="Search phones, laptops, headphones..."
         aria-label="Search products"
+        className="rounded-full bg-muted pl-9 focus-visible:bg-card"
       />
     </form>
   );
@@ -42,7 +52,7 @@ function CartLink() {
       <Link to="/cart" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
         <ShoppingCart />
         {count > 0 && (
-          <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+          <span className="rounded-full bg-price px-1.5 text-xs font-medium text-white">
             {count}
           </span>
         )}
@@ -65,9 +75,12 @@ export function AppLayout() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2">
-          <Link to="/" className="text-lg font-semibold">
+      <header className="sticky top-0 z-10 border-b bg-card shadow-xs">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+          <Link to="/" className="flex items-center gap-2 text-lg font-bold text-primary">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <ShoppingBag aria-hidden className="size-4.5" />
+            </span>
             BK Mart
           </Link>
           <nav className="flex items-center gap-4">

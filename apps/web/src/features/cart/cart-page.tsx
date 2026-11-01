@@ -1,5 +1,5 @@
 import { MAX_CART_LINE_QUANTITY, type CartLine } from '@bk-mart/shared';
-import { Trash2 } from 'lucide-react';
+import { ShoppingCart, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -53,7 +53,10 @@ function CartLineRow({ line }: { line: CartLine }) {
   return (
     <li className={cn('flex flex-wrap items-center gap-4 py-4', busy && 'opacity-60')}>
       <div className="min-w-0 flex-1 basis-48 space-y-1">
-        <Link to={`/products/${line.productId}`} className="font-medium hover:underline">
+        <Link
+          to={`/products/${line.productId}`}
+          className="font-medium hover:text-primary hover:underline"
+        >
           {line.name}
         </Link>
         <p className="text-sm text-muted-foreground">{formatPrice(line.price)} each</p>
@@ -109,11 +112,17 @@ export function CartPage() {
 
   if (items.length === 0) {
     return (
-      <div className="mt-16 space-y-2 text-center">
-        <h1 className="text-2xl font-semibold">Your cart is empty</h1>
-        <Link to="/products" className="inline-block underline">
-          Browse products
-        </Link>
+      <div className="mx-auto mt-12 max-w-md space-y-4 rounded-2xl border bg-card p-8 text-center shadow-xs">
+        <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-secondary">
+          <ShoppingCart aria-hidden className="size-8 text-primary" />
+        </span>
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold">Your cart is empty</h1>
+          <p className="text-muted-foreground">Find something you like and add it here.</p>
+        </div>
+        <Button asChild>
+          <Link to="/products">Browse products</Link>
+        </Button>
       </div>
     );
   }
@@ -138,7 +147,7 @@ export function CartPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem] lg:items-start">
-        <ul className="divide-y border-y">
+        <ul className="divide-y rounded-xl border bg-card px-4 shadow-xs">
           {items.map((line) => (
             <CartLineRow key={line.productId} line={line} />
           ))}
@@ -153,9 +162,9 @@ export function CartPage() {
               <span className="text-muted-foreground">Items</span>
               <span>{itemCount}</span>
             </div>
-            <div className="flex justify-between font-semibold">
+            <div className="flex items-baseline justify-between font-semibold">
               <span>Total</span>
-              <span>{formatPrice(total)}</span>
+              <span className="text-xl text-price">{formatPrice(total)}</span>
             </div>
             {hasUnavailable && (
               <p className="text-sm text-destructive">

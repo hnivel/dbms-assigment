@@ -6,6 +6,7 @@ import { formatPrice } from '@/lib/format';
 import { ReviewsSection } from '@/features/reviews/reviews-section';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { useProduct } from './api';
+import { CategoryIcon } from './category-icon';
 import { StockLabel } from './stock-label';
 
 export function ProductDetailPage() {
@@ -37,28 +38,39 @@ export function ProductDetailPage() {
         &larr; Back to products
       </Link>
 
-      <header className="space-y-3">
-        <Link
-          to={`/products?categoryId=${data.categoryId}`}
-          className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-        >
-          {data.categoryName}
-        </Link>
-        <h1 className="text-3xl font-semibold">{data.name}</h1>
-        <p className="text-muted-foreground">
-          {data.averageRating === null
-            ? 'No reviews yet'
-            : `★ ${data.averageRating.toFixed(1)} (${data.reviewCount} ${data.reviewCount === 1 ? 'review' : 'reviews'})`}
-        </p>
-        <div className="flex items-baseline gap-4">
-          <span className="text-2xl font-semibold">{formatPrice(data.price)}</span>
-          <StockLabel stock={data.stock} />
+      <header className="grid gap-6 rounded-2xl border bg-card p-4 shadow-xs sm:p-6 md:grid-cols-[minmax(0,18rem)_1fr]">
+        <div className="flex aspect-square items-center justify-center rounded-xl bg-secondary">
+          <CategoryIcon name={data.categoryName} className="size-24 opacity-80" />
         </div>
-        <AddToCart product={data} />
+        <div className="space-y-3">
+          <Link
+            to={`/products?categoryId=${data.categoryId}`}
+            className="inline-flex items-center gap-1.5 text-sm text-primary underline-offset-4 hover:underline"
+          >
+            <CategoryIcon name={data.categoryName} className="size-4" />
+            {data.categoryName}
+          </Link>
+          <h1 className="text-3xl font-semibold">{data.name}</h1>
+          <p className="text-muted-foreground">
+            {data.averageRating === null ? (
+              'No reviews yet'
+            ) : (
+              <>
+                <span className="text-rating">★</span> {data.averageRating.toFixed(1)} (
+                {data.reviewCount} {data.reviewCount === 1 ? 'review' : 'reviews'})
+              </>
+            )}
+          </p>
+          <div className="flex items-baseline gap-4">
+            <span className="text-3xl font-bold text-price">{formatPrice(data.price)}</span>
+            <StockLabel stock={data.stock} />
+          </div>
+          <AddToCart product={data} />
+        </div>
       </header>
 
       {data.description && (
-        <section className="space-y-2">
+        <section className="space-y-2 rounded-2xl border bg-card p-4 shadow-xs sm:p-6">
           <h2 className="text-lg font-semibold">Description</h2>
           <p className="whitespace-pre-line text-muted-foreground">{data.description}</p>
         </section>
