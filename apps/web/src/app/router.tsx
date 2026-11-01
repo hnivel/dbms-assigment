@@ -7,6 +7,8 @@ import { CartPage } from '@/features/cart/cart-page';
 import { HomePage } from '@/features/catalog/home-page';
 import { ProductDetailPage } from '@/features/catalog/product-detail-page';
 import { ProductsPage } from '@/features/catalog/products-page';
+import { OrderDetailPage } from '@/features/orders/order-detail-page';
+import { OrdersPage } from '@/features/orders/orders-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 
 // Pages that need a session go under `<RequireAuth />` (customer) or
@@ -21,7 +23,11 @@ export const router = createBrowserRouter([
       { path: '/products/:id', element: <ProductDetailPage /> },
       {
         element: <RequireAuth />,
-        children: [{ path: '/cart', element: <CartPage /> }],
+        children: [
+          { path: '/cart', element: <CartPage /> },
+          { path: '/orders', element: <OrdersPage /> },
+          { path: '/orders/:id', element: <OrderDetailPage /> },
+        ],
       },
       {
         element: <GuestOnly />,

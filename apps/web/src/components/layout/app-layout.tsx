@@ -87,6 +87,11 @@ export function AppLayout() {
             <NavLink to="/products" className={navLinkClass}>
               Products
             </NavLink>
+            {user && (
+              <NavLink to="/orders" className={navLinkClass}>
+                Orders
+              </NavLink>
+            )}
           </nav>
           <HeaderSearch />
           <div className="ml-auto flex items-center gap-3 text-sm">
