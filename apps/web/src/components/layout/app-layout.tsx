@@ -92,6 +92,11 @@ export function AppLayout() {
                 Orders
               </NavLink>
             )}
+            {user?.role === 'admin' && (
+              <NavLink to="/admin" className={navLinkClass}>
+                Admin
+              </NavLink>
+            )}
           </nav>
           <HeaderSearch />
           <div className="ml-auto flex items-center gap-3 text-sm">

@@ -1,5 +1,6 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from '@/components/layout/app-layout';
+import { AdminLayout } from '@/features/admin/admin-layout';
 import { GuestOnly, RequireAuth } from '@/features/auth/require-auth';
 import { LoginPage } from '@/features/auth/login-page';
 import { RegisterPage } from '@/features/auth/register-page';
@@ -7,6 +8,8 @@ import { CartPage } from '@/features/cart/cart-page';
 import { HomePage } from '@/features/catalog/home-page';
 import { ProductDetailPage } from '@/features/catalog/product-detail-page';
 import { ProductsPage } from '@/features/catalog/products-page';
+import { AdminOrderDetailPage } from '@/features/orders/admin-order-detail-page';
+import { AdminOrdersPage } from '@/features/orders/admin-orders-page';
 import { CheckoutPage } from '@/features/orders/checkout-page';
 import { OrderDetailPage } from '@/features/orders/order-detail-page';
 import { OrdersPage } from '@/features/orders/orders-page';
@@ -29,6 +32,20 @@ export const router = createBrowserRouter([
           { path: '/checkout', element: <CheckoutPage /> },
           { path: '/orders', element: <OrdersPage /> },
           { path: '/orders/:id', element: <OrderDetailPage /> },
+        ],
+      },
+      {
+        element: <RequireAuth role="admin" />,
+        children: [
+          {
+            path: '/admin',
+            element: <AdminLayout />,
+            children: [
+              { index: true, element: <Navigate to="/admin/orders" replace /> },
+              { path: 'orders', element: <AdminOrdersPage /> },
+              { path: 'orders/:id', element: <AdminOrderDetailPage /> },
+            ],
+          },
         ],
       },
       {

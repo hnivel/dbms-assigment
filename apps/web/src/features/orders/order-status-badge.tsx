@@ -1,14 +1,7 @@
 import type { OrderStatus } from '@bk-mart/shared';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-
-const STATUS_LABELS: Record<OrderStatus, string> = {
-  pending: 'Pending',
-  paid: 'Paid',
-  shipped: 'Shipped',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
-};
+import { STATUS_LABELS } from './order-status';
 
 const STATUS_CLASSES: Record<OrderStatus, string> = {
   pending: 'bg-warning/10 text-warning',
