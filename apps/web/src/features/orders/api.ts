@@ -55,3 +55,18 @@ export function usePlaceOrder() {
     onError: () => queryClient.invalidateQueries({ queryKey: cartKey }),
   });
 }
+
+export function useCancelOrder(id: number) {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshAfterStockChange();
+  return useMutation({
+    mutationFn: () => api.post<OrderDetail>(`/orders/${id}/cancel`),
+    onSuccess: (order) => {
+      queryClient.setQueryData(orderKey(id), order);
+      // The cancelled items are back in stock.
+      void refresh();
+    },
+    // A 409 means the status moved on (e.g. the shop marked it paid), so show the current one.
+    onError: () => queryClient.invalidateQueries({ queryKey: orderKey(id) }),
+  });
+}

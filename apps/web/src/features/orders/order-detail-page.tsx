@@ -1,11 +1,12 @@
 import type { OrderDetail } from '@bk-mart/shared';
 import { CircleCheck } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api-client';
 import { formatDateTime, formatPrice } from '@/lib/format';
 import { NotFoundPage } from '@/pages/not-found-page';
-import { useOrder } from './api';
+import { useCancelOrder, useOrder } from './api';
 import { OrderProgress, OrderStatusBadge } from './order-status-badge';
 
 const PAYMENT_METHODS: Record<string, string> = { card: 'Card', cod: 'Cash on delivery' };
@@ -37,6 +38,30 @@ function PaymentInfo({ order }: { order: OrderDetail }) {
         </>
       )}
     </dl>
+  );
+}
+
+/** Only pending (cash on delivery) orders can be cancelled by the customer; the API enforces it. */
+function CancelOrderButton({ id }: { id: number }) {
+  const cancel = useCancelOrder(id);
+
+  const confirmAndCancel = () => {
+    if (!window.confirm('Cancel this order? Its items go back into stock.')) return;
+    cancel.mutate(undefined, {
+      onSuccess: () => toast.success(`Order #${id} cancelled`),
+      onError: (error) => toast.error(error.message),
+    });
+  };
+
+  return (
+    <Button
+      variant="outline"
+      className="border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+      disabled={cancel.isPending}
+      onClick={confirmAndCancel}
+    >
+      {cancel.isPending ? 'Cancelling...' : 'Cancel order'}
+    </Button>
   );
 }
 
@@ -96,6 +121,7 @@ export function OrderDetailPage() {
               Placed on {formatDateTime(data.createdAt)}
             </p>
           </div>
+          {data.status === 'pending' && <CancelOrderButton id={data.id} />}
         </div>
         {data.status === 'cancelled' ? (
           <p className="text-sm text-muted-foreground">
