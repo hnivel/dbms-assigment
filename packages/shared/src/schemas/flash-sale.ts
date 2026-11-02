@@ -14,8 +14,21 @@ export const createFlashSaleSchema = z
   });
 export type CreateFlashSaleInput = z.infer<typeof createFlashSaleSchema>;
 
-/** `naive` exists only to demonstrate overselling and is refused in production. */
-export const flashSaleBuyModeSchema = z.enum(['postgres', 'redis', 'naive']);
+/**
+ * `postgres` and `redis` are the shop's real modes; the others run the same read-then-write
+ * purchase under one isolation level or lock option for the concurrency lab.
+ * `naive` (Read Committed) oversells and is refused in production.
+ */
+export const flashSaleBuyModeSchema = z.enum([
+  'postgres',
+  'redis',
+  'naive',
+  'repeatable-read',
+  'serializable',
+  'for-update',
+  'nowait',
+  'redis-watch',
+]);
 export type FlashSaleBuyMode = z.infer<typeof flashSaleBuyModeSchema>;
 
 export const flashSaleBuyQuerySchema = z.object({

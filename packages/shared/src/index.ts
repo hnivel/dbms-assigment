@@ -8,3 +8,4 @@ export * from './schemas/review.js';
 export * from './schemas/order.js';
 export * from './schemas/stats.js';
 export * from './schemas/flash-sale.js';
+export * from './schemas/lab.js';
