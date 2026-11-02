@@ -52,6 +52,21 @@ async function afterOrderPlaced(userId: number, lines: repository.OrderLine[]) {
 
 export async function checkout(userId: number, input: CheckoutInput): Promise<OrderDetail> {
   await enforceCheckoutRateLimit(userId);
+  const lock = redisKeys.checkoutLock(userId);
+  const acquired = await redis.set(lock, '1', {
+    condition: 'NX',
+    expiration: { type: 'EX', value: ttlSeconds.checkoutLock },
+  });
+  if (acquired === null) throw conflict('A checkout of this cart is already in progress');
+  try {
+    return await placeOrder(userId, input);
+  } finally {
+    await redis.del(lock);
+  }
+}
+
+/** Runs under the checkout lock, which covers clearing the cart so a second submit finds it empty. */
+async function placeOrder(userId: number, input: CheckoutInput): Promise<OrderDetail> {
   const cart = await readCart(userId);
   if (cart.size === 0) throw badRequest('Cart is empty');
 

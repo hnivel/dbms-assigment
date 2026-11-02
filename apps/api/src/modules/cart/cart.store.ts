@@ -22,6 +22,21 @@ export async function setLineQuantity(userId: number, productId: number, quantit
   await redis.multi().hSet(key, String(productId), quantity).expire(key, ttlSeconds.cart).exec();
 }
 
+/** Atomic HINCRBY, so concurrent additions are never lost; returns the new quantity. */
+export async function incrementLine(
+  userId: number,
+  productId: number,
+  quantity: number,
+): Promise<number> {
+  const key = redisKeys.cart(userId);
+  const [newQuantity] = await redis
+    .multi()
+    .hIncrBy(key, String(productId), quantity)
+    .expire(key, ttlSeconds.cart)
+    .exec();
+  return Number(newQuantity);
+}
+
 export async function removeLine(userId: number, productId: number): Promise<boolean> {
   const key = redisKeys.cart(userId);
   const [removed] = await redis

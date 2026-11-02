@@ -66,6 +66,7 @@ Seed data (script, fixed random seed): 20 categories, 10,000 products, 2,000 cus
 | `cache:search:{hash of query}` | String (JSON) | 60 s | FR1 popular search pages |
 | `bestsellers` | Sorted Set (product_id to units sold) | none | FR10 |
 | `rate:checkout:{userId}:{minute}` | String counter | 60 s | FR4 rate limit (5 per minute) |
+| `lock:checkout:{userId}` | String flag | 30 s | FR4 one checkout per customer at a time (no double submit) |
 | `flash:{saleId}:stock` | String counter | until sale ends | FR11 Redis variant |
 
 Redis configuration: `maxmemory 256mb`, `maxmemory-policy allkeys-lfu`, `appendonly yes`, `appendfsync everysec` (losing one second of carts or counters is acceptable; orders are never stored only in Redis).
