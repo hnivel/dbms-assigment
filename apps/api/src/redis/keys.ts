@@ -5,6 +5,7 @@ export const redisKeys = {
   productSearch: (queryHash: string) => `cache:search:${queryHash}`,
   bestsellers: 'bestsellers',
   checkoutRate: (userId: number, minute: number) => `rate:checkout:${userId}:${minute}`,
+  checkoutLock: (userId: number) => `lock:checkout:${userId}`,
   flashSaleStock: (saleId: number) => `flash:${saleId}:stock`,
 };
 
@@ -13,4 +14,5 @@ export const ttlSeconds = {
   productDetail: 5 * 60,
   productSearch: 60,
   checkoutRate: 60,
+  checkoutLock: 30,
 };

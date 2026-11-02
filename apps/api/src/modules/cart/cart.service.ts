@@ -47,9 +47,14 @@ async function assertQuantityAvailable(productId: number, quantity: number) {
 }
 
 export async function addItem(userId: number, productId: number, quantity: number): Promise<Cart> {
-  const newQuantity = (await store.readLineQuantity(userId, productId)) + quantity;
-  await assertQuantityAvailable(productId, newQuantity);
-  await store.setLineQuantity(userId, productId, newQuantity);
+  const newQuantity = await store.incrementLine(userId, productId, quantity);
+  try {
+    await assertQuantityAvailable(productId, newQuantity);
+  } catch (error) {
+    const restored = await store.incrementLine(userId, productId, -quantity);
+    if (restored <= 0) await store.removeLine(userId, productId);
+    throw error;
+  }
   return getCart(userId);
 }
 
