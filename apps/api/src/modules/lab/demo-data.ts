@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import argon2 from 'argon2';
-import { pool } from '../src/db/pool.js';
+import { pool } from '../../db/pool.js';
 
 /** Creates (or reuses) customer accounts that cannot log in: their hash matches no password. */
 export async function ensureBuyers(count: number, emailPrefix: string): Promise<number[]> {

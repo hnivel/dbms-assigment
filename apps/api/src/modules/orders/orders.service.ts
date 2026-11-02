@@ -7,9 +7,11 @@ import type {
   OrderSummary,
   Paginated,
   PaginationQuery,
+  RowLock,
 } from '@bk-mart/shared';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isProduction } from '../../config/env.js';
-import { withTransaction } from '../../db/transaction.js';
+import { isLockNotAvailable, withTransaction } from '../../db/transaction.js';
 import {
   badRequest,
   conflict,
@@ -198,4 +200,23 @@ export async function updateOrderStatus(orderId: number, next: OrderStatus): Pro
     ]).catch((error: unknown) => logger.warn({ err: error }, 'post-cancel Redis update failed'));
   }
   return getAnyOrder(orderId);
+}
+
+/**
+ * A warehouse picker takes the oldest paid order and marks it shipped. `packingMs` keeps the
+ * row locked as long as packing takes, which is what concurrent pickers contend for.
+ */
+export async function claimNextOrderToShip(lock: RowLock, packingMs = 0): Promise<number | null> {
+  try {
+    return await withTransaction(async (client) => {
+      const orderId = await repository.lockNextPaidOrder(lock, client);
+      if (orderId === null) return null;
+      await sleep(packingMs);
+      await repository.setOrderStatus(orderId, 'shipped', client);
+      return orderId;
+    });
+  } catch (error) {
+    if (isLockNotAvailable(error)) throw conflict('Another picker is holding this order');
+    throw error;
+  }
 }

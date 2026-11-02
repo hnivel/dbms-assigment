@@ -4,8 +4,10 @@ import type {
   OrderDetail,
   OrderStatus,
   PaymentMethod,
+  RowLock,
 } from '@bk-mart/shared';
 import { pool, type Queryable } from '../../db/pool.js';
+import { ROW_LOCK_SQL } from '../../db/transaction.js';
 
 export interface LockedStock {
   productId: number;
@@ -287,4 +289,18 @@ export async function lockOrder(orderId: number, db: Queryable) {
 
 export async function refundPayment(orderId: number, db: Queryable) {
   await db.query("UPDATE payments SET status = 'refunded' WHERE order_id = $1", [orderId]);
+}
+
+/**
+ * Locks the oldest paid order. With FOR UPDATE, concurrent pickers queue behind the same row and
+ * work one after another; NOWAIT fails at once; SKIP LOCKED moves on to the next free order.
+ */
+export async function lockNextPaidOrder(lock: RowLock, db: Queryable) {
+  const { rows } = await db.query<{ id: number }>(
+    `SELECT id FROM orders WHERE status = 'paid'
+     ORDER BY created_at, id
+     LIMIT 1
+     ${ROW_LOCK_SQL[lock]}`,
+  );
+  return rows[0]?.id ?? null;
 }

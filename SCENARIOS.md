@@ -24,6 +24,7 @@ Summary:
 | 8 | Stock updates and table bloat | FR4, FR7 | Data Storage & Management | |
 | 9 | Durability: what may be lost | All writes | Data Storage & Management | Transaction |
 | 10 | Read replica and failover | FR1, FR2 | Scalability | |
+| 11 | Concurrency lab: isolation levels and lock options | FR8, FR11 | Concurrency Control | Transaction |
 
 ---
 
@@ -125,6 +126,15 @@ Cancelling a pending order is also one transaction: status change and stock retu
 | PostgreSQL | One statement: `UPDATE inventory SET stock = stock - 1 WHERE product_id = $1 AND stock > 0 RETURNING stock` inside the order transaction; the row lock makes concurrent buyers wait their turn | Exactly the available units are sold |
 | Redis gate | `DECR flash:{saleId}:remaining` first; a buyer who gets a negative value is refused immediately (and the counter is restored); only winners go on to the PostgreSQL order transaction | Exactly the available units are sold, and losers never reach the database |
 
+The lab (scenario 11) adds the same read-then-write purchase run under other guarantees:
+
+| Mode | How it works | Result (100 buyers, 20 units) |
+|---|---|---|
+| `repeatable-read`, `serializable` | Naive code inside `BEGIN ISOLATION LEVEL ...`; the second writer of the row gets `40001` and the whole transaction is retried | Exactly 20 sold, a few retries |
+| `for-update` | `SELECT ... FOR UPDATE` before deciding (pessimistic) | Exactly 20 sold, buyers wait in line (slowest correct mode) |
+| `nowait` | `SELECT ... FOR UPDATE NOWAIT`: a locked row raises `55P03` and the buyer is told "busy" | Never oversells, but most buyers are refused although units remain |
+| `redis-watch` | `WATCH` the counter, `GET`, then `MULTI DECR EXEC`; `EXEC` fails when another buyer changed it, and the buyer retries | Exactly 20 sold, many retries (optimistic) |
+
 **What we use.**
 - PostgreSQL: row-level locking on `UPDATE`, MVCC (readers are not blocked), a conditional update with `RETURNING`.
 - Redis: single-threaded atomic `DECR` (or a short Lua script), so no two buyers can see the same counter value.
@@ -132,7 +142,7 @@ Cancelling a pending order is also one transaction: status change and stock retu
 **Demonstration.**
 1. The admin creates a flash sale with 50 units.
 2. A script sends 200 simultaneous purchase requests, once per mode.
-3. Results: naive mode sells more than 50 (oversold); the PostgreSQL mode and the Redis gate each create exactly 50 orders and refuse 150; the Redis gate refuses losers faster because they never wait for a database lock.
+3. `pnpm --filter @bk-mart/api demo:flash-sale` runs every mode and prints one table. Results: naive mode sells more than 50 (oversold); the PostgreSQL mode and the Redis gate each create exactly 50 orders and refuse 150; the Redis gate refuses losers faster because they never wait for a database lock.
 
 **What it reflects.** Race conditions, lost updates and how locking and atomic operations prevent them. Report section on Concurrency Control (teammate); for Redis, the single-threaded execution model of section 4.1.
 
@@ -230,3 +240,25 @@ Cancelling a pending order is also one transaction: status change and stock retu
 3. Stop the Redis replica, then the Redis primary: the shop keeps working (slower, pages built from PostgreSQL); carts are unavailable until Redis returns.
 
 **What it reflects.** Scaling reads through replication, the consistency trade-off of reading from a replica, and graceful degradation. Report sections 4.6 and 6.5: the replica stayed within 15 ms of the primary under load, and synchronous replication would cost about 10% of throughput.
+
+---
+
+## 11. Concurrency lab: isolation levels and lock options
+
+**Why it matters.** The same shop code can be correct or wrong depending on the isolation level and the lock it asks for, and the correct options differ in cost: waiting, failing fast or retrying. Showing them side by side on real shop actions makes the differences visible during the application demo.
+
+**How we solve it.** The admin page *Concurrency lab* (`POST /admin/lab/...`, disabled in production) runs three races on demo data and shows the result of each option in a table:
+
+| Race | Shop action | Options compared | Expected result |
+|---|---|---|---|
+| Flash sale purchase | Many buyers press "Buy" at once (scenario 5) | All buy modes of scenario 5 | Read Committed oversells; every other mode sells exactly the units, at the cost shown in the waiting time, retries or "busy" refusals |
+| Flash sale creation (write skew) | Several admins create a sale for the same product and time window at once, each for 40% of the stock; the rule is that unsold units on sale may never exceed the stock | `read-committed`, `repeatable-read`, `serializable` | Read Committed and Repeatable Read both accept all sales (each transaction checks a sum that the other's insert changes, but no row is written twice); only Serializable (SSI) aborts the conflicting ones with `40001`, and after the retry they are refused: 2 sales |
+| Warehouse order picking | Pickers each take the oldest paid order and ship it, holding the row while packing | `FOR UPDATE`, `FOR UPDATE NOWAIT`, `FOR UPDATE SKIP LOCKED` | `FOR UPDATE`: all pickers queue behind the same row and work one after another; `NOWAIT`: one picker works, the others are turned away at once; `SKIP LOCKED`: each picker gets a different order and they all work in parallel |
+
+**What we use.**
+- PostgreSQL: `BEGIN ISOLATION LEVEL ...`, serialization failures (`40001`) and retry, Serializable Snapshot Isolation, `FOR UPDATE` with `NOWAIT` and `SKIP LOCKED` (`55P03`).
+- Redis: `WATCH`/`MULTI`/`EXEC` optimistic transactions on a dedicated connection.
+
+**Demonstration.** Open *Admin > Concurrency lab*, run each race with every option and compare the rows of the table. Real flash sales are created under Serializable, so the write skew of the second race cannot happen in the shop itself.
+
+**What it reflects.** The isolation level table and the lock modes of the report sections on Transaction and Concurrency Control, measured on the application instead of described.

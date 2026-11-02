@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ensureBuyers, prepareProduct } from '../../scripts/demo-buyers.js';
+import { ensureBuyers, prepareProduct } from '../../src/modules/lab/demo-data.js';
 import { pool } from '../../src/db/pool.js';
 import { setLineQuantity } from '../../src/modules/cart/cart.store.js';
 import * as orders from '../../src/modules/orders/orders.service.js';

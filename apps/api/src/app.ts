@@ -17,6 +17,7 @@ import {
   flashSalesRouter,
 } from './modules/flash-sales/flash-sales.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { adminLabRouter } from './modules/lab/lab.routes.js';
 import { adminOrdersRouter, ordersRouter } from './modules/orders/orders.routes.js';
 import { adminProductsRouter, productsRouter } from './modules/products/products.routes.js';
 import { reviewsRouter } from './modules/reviews/reviews.routes.js';
@@ -49,6 +50,7 @@ export function createApp() {
   api.use('/admin/stats', adminStatsRouter);
   api.use('/admin/orders', adminOrdersRouter);
   api.use('/admin/flash-sales', adminFlashSalesRouter);
+  api.use('/admin/lab', adminLabRouter);
 
   app.use('/api', api);
   app.use(notFoundHandler);
