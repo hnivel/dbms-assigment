@@ -2,7 +2,10 @@ import { NavLink, Outlet } from 'react-router';
 import { cn } from '@/lib/utils';
 
 /** Each admin page adds its tab here as it is built. */
-const TABS = [{ to: '/admin/orders', label: 'Orders' }];
+const TABS = [
+  { to: '/admin/orders', label: 'Orders' },
+  { to: '/admin/lab', label: 'Concurrency lab' },
+];
 
 export function AdminLayout() {
   return (

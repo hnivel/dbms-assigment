@@ -8,6 +8,7 @@ import { CartPage } from '@/features/cart/cart-page';
 import { HomePage } from '@/features/catalog/home-page';
 import { ProductDetailPage } from '@/features/catalog/product-detail-page';
 import { ProductsPage } from '@/features/catalog/products-page';
+import { LabPage } from '@/features/lab/lab-page';
 import { AdminOrderDetailPage } from '@/features/orders/admin-order-detail-page';
 import { AdminOrdersPage } from '@/features/orders/admin-orders-page';
 import { CheckoutPage } from '@/features/orders/checkout-page';
@@ -44,6 +45,7 @@ export const router = createBrowserRouter([
               { index: true, element: <Navigate to="/admin/orders" replace /> },
               { path: 'orders', element: <AdminOrdersPage /> },
               { path: 'orders/:id', element: <AdminOrderDetailPage /> },
+              { path: 'lab', element: <LabPage /> },
             ],
           },
         ],
