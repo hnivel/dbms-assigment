@@ -105,14 +105,22 @@ export async function insertOrderItems(orderId: number, lines: OrderLine[], db: 
   );
 }
 
-/** Positive quantities take stock out, negative quantities put it back. */
+/**
+ * Positive quantities take stock out, negative quantities put it back. Rows are locked in product
+ * id order first, as in `lockInventory`, so concurrent checkouts and cancellations cannot deadlock.
+ */
 export async function adjustStock(lines: { productId: number; quantity: number }[], db: Queryable) {
+  const productIds = lines.map((line) => line.productId);
+  await db.query(
+    'SELECT 1 FROM inventory WHERE product_id = ANY($1::bigint[]) ORDER BY product_id FOR UPDATE',
+    [productIds],
+  );
   await db.query(
     `UPDATE inventory i
      SET stock = i.stock - line.quantity, updated_at = now()
      FROM unnest($1::bigint[], $2::int[]) AS line(product_id, quantity)
      WHERE i.product_id = line.product_id`,
-    [lines.map((line) => line.productId), lines.map((line) => line.quantity)],
+    [productIds, lines.map((line) => line.quantity)],
   );
 }
 
