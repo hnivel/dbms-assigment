@@ -99,7 +99,7 @@ export async function searchProducts(query: ProductSearchQuery, db: Queryable = 
 export async function findProductDetail(
   id: number,
   db: Queryable = pool,
-): Promise<ProductDetail | null> {
+): Promise<Omit<ProductDetail, 'rank'> | null> {
   const { rows } = await db.query<ProductDetailRow>(
     `SELECT p.id, p.name, p.description, p.price, p.created_at,
             p.category_id, c.name AS category_name, i.stock,

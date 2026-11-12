@@ -41,6 +41,8 @@ export type ProductSummary = z.infer<typeof productSummarySchema>;
 export const productDetailSchema = productSummarySchema.extend({
   description: z.string(),
   createdAt: z.string(),
+  /** Position in the best-seller ranking; null when unsold or while Redis is unavailable. */
+  rank: z.number().int().nullable(),
 });
 export type ProductDetail = z.infer<typeof productDetailSchema>;
 

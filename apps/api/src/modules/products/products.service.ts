@@ -12,6 +12,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { cached, invalidate, type CacheStatus } from '../../lib/cache.js';
 import { notFound } from '../../lib/errors.js';
 import { redisKeys, ttlSeconds } from '../../redis/keys.js';
+import { readRank } from '../bestsellers/bestsellers.store.js';
 import * as repository from './products.repository.js';
 
 // Keys are sorted so the same filters in any order share one cache entry.
@@ -43,7 +44,9 @@ export async function getDetail(
     () => repository.findProductDetail(id),
   );
   if (!value) throw notFound('Product not found');
-  return { product: value, cache: status };
+  // The rank changes with every order, so it is never cached with the page.
+  const rank = await readRank(id).catch(() => null);
+  return { product: { ...value, rank }, cache: status };
 }
 
 /** Call after any write that changes what a product page shows (product, stock, reviews). */
