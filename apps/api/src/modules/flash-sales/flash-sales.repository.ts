@@ -84,16 +84,28 @@ export async function claimUnit(saleId: number, db: Queryable) {
   const { rows } = await db.query<{ product_id: number; price: number }>(
     `UPDATE flash_sales SET remaining = remaining - 1
      WHERE id = $1 AND remaining > 0 AND now() BETWEEN starts_at AND ends_at
+       AND EXISTS (SELECT 1 FROM products p WHERE p.id = product_id AND p.is_active)
      RETURNING product_id, price`,
     [saleId],
   );
   return rows[0] ? { productId: rows[0].product_id, price: rows[0].price } : null;
 }
 
+export async function findRunningSaleCounter(saleId: number, db: Queryable = pool) {
+  const { rows } = await db.query<{ remaining: number; ends_at: Date }>(
+    `SELECT remaining, ends_at FROM flash_sales
+     WHERE id = $1 AND now() BETWEEN starts_at AND ends_at
+       AND EXISTS (SELECT 1 FROM products p WHERE p.id = product_id AND p.is_active)`,
+    [saleId],
+  );
+  return rows[0] ? { remaining: rows[0].remaining, endsAt: rows[0].ends_at } : null;
+}
+
 export async function readRemaining(saleId: number, db: Queryable, lock?: RowLock) {
   const { rows } = await db.query<{ remaining: number; product_id: number; price: number }>(
     `SELECT remaining, product_id, price FROM flash_sales
      WHERE id = $1 AND now() BETWEEN starts_at AND ends_at
+       AND EXISTS (SELECT 1 FROM products p WHERE p.id = product_id AND p.is_active)
      ${lock ? ROW_LOCK_SQL[lock] : ''}`,
     [saleId],
   );

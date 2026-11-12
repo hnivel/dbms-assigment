@@ -52,7 +52,7 @@ Summary:
 
 **Why it matters.** The product page is the most visited page and is read far more often than it changes. Building it needs a join (product, category) and aggregates over reviews (average rating, count). Recomputing it for every visitor wastes database work, and under a sale peak it is what saturates the database first.
 
-**How we solve it.** Cache-aside: the API first reads `cache:product:{id}`; on a miss it runs the PostgreSQL query, returns the result and stores it as JSON with a 5-minute expiry. Every write that changes what the page shows (product edit, stock change, new or edited review) deletes the key, so the next visitor rebuilds it. Redis memory is capped and the least frequently used pages are evicted first, which suits shop traffic where a few products get most views.
+**How we solve it.** Cache-aside: the API first reads `cache:product:{id}`; on a miss it runs the PostgreSQL query, returns the result and stores it as JSON with a 5-minute expiry. Every write that changes what the page shows (product edit, stock change, new or edited review) deletes the key and increments `cache:product:{id}:generation`, so the next visitor rebuilds it. Each cached copy records the generation it was built for, so a slow rebuild that read the old data just before an edit can never be served afterwards. Redis memory is capped and the least frequently used pages are evicted first, which suits shop traffic where a few products get most views.
 
 **What we use.**
 - Redis: `GET`, `SET ... EX 300`, `DEL` on writes, `maxmemory 256mb` with `maxmemory-policy allkeys-lfu`.

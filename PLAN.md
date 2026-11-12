@@ -46,7 +46,7 @@ The shop has the two kinds of load that this assignment compares:
 | `categories` | id, name (unique), parent_id (FK, nullable) | One level of nesting |
 | `products` | id, category_id (FK), name, description, price, created_at, is_active | GIN trigram index on name, B-tree on (category_id, price) |
 | `inventory` | product_id (PK, FK), stock, reserved, updated_at | Separate table so stock updates do not bloat `products` (fillfactor 70, see report E6) |
-| `orders` | id, user_id (FK), address_id (FK), shipping_address (jsonb snapshot taken at checkout), status, total, created_at, updated_at | Index on (user_id, created_at), (status, created_at) |
+| `orders` | id, user_id (FK), address_id (FK), shipping_address (jsonb snapshot taken at checkout), flash_sale_id (FK, set for flash-sale orders so a cancellation returns the unit to the sale), status, total, created_at, updated_at | Index on (user_id, created_at), (status, created_at) |
 | `order_items` | order_id (FK), product_id (FK), quantity, unit_price | PK (order_id, product_id) |
 | `payments` | id, order_id (FK, unique), method, amount, status, paid_at | Simulated payment |
 | `reviews` | id, user_id (FK), product_id (FK), rating (CHECK 1..5), body, created_at | UNIQUE (user_id, product_id) |
@@ -63,9 +63,11 @@ Seed data (script, fixed random seed): 20 categories, 10,000 products, 2,000 cus
 | `session:{sessionId}` | String (JSON written by `connect-redis`: cookie, user id and role) | 30 min, sliding | FR0 login sessions |
 | `cart:{userId}` | Hash (product_id to quantity) | 7 days, refreshed on change | FR3 |
 | `cache:product:{id}` | String (JSON) | 5 min | FR2 product detail cache-aside |
-| `cache:search:{hash of query}` | String (JSON) | 60 s | FR1 popular search pages |
+| `cache:product:{id}:generation` | String counter | none | FR2 bumped on every invalidation; a cached copy built for an older generation is ignored |
+| `cache:search:{hash of query}` | String (JSON) | 60 s | FR1 popular search pages; all share `cache:search:generation`, bumped by any product, stock, review or category change |
 | `bestsellers` | Sorted Set (product_id to units sold) | none | FR10 |
 | `rate:checkout:{userId}:{minute}` | String counter | 60 s | FR4 rate limit (5 per minute) |
+| `rate:login:{ip}:{email}` | String counter | 15 min | FR0 at most 5 login attempts per client address and email; cleared by a successful login |
 | `lock:checkout:{userId}` | String flag | 30 s | FR4 one checkout per customer at a time (no double submit) |
 | `flash:{saleId}:stock` | String counter | until sale ends | FR11 Redis variant |
 

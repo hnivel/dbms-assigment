@@ -92,8 +92,19 @@ export async function searchProducts(query: ProductSearchQuery, db: Queryable = 
      LIMIT ${limit} OFFSET ${offset}`,
     values,
   );
+  if (rows.length > 0 || query.page === 1) {
+    return { items: rows.map(toSummary), total: rows[0]?.total ?? 0 };
+  }
 
-  return { items: rows.map(toSummary), total: rows[0]?.total ?? 0 };
+  // Past the last page the window count has no row to ride on, so count separately.
+  const count = buildSearchFilter(query);
+  const { rows: totals } = await db.query<{ total: number }>(
+    `SELECT count(*)::int AS total
+     FROM products p JOIN inventory i ON i.product_id = p.id
+     WHERE ${count.where}`,
+    count.values,
+  );
+  return { items: [], total: totals[0]!.total };
 }
 
 export async function findProductDetail(

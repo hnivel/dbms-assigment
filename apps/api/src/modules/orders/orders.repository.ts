@@ -79,14 +79,21 @@ export async function insertOrder(
     userId: number;
     addressId: number | null;
     shippingAddress?: ShippingAddress | null;
+    flashSaleId?: number;
     total: number;
   },
   db: Queryable,
 ): Promise<number> {
   const { rows } = await db.query<{ id: number }>(
-    `INSERT INTO orders (user_id, address_id, shipping_address, total)
-     VALUES ($1, $2, $3, $4) RETURNING id`,
-    [order.userId, order.addressId, order.shippingAddress ?? null, order.total],
+    `INSERT INTO orders (user_id, address_id, shipping_address, flash_sale_id, total)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [
+      order.userId,
+      order.addressId,
+      order.shippingAddress ?? null,
+      order.flashSaleId ?? null,
+      order.total,
+    ],
   );
   return rows[0]!.id;
 }
@@ -323,6 +330,20 @@ export async function lockNextPaidOrder(lock: RowLock, db: Queryable) {
      ORDER BY created_at, id
      LIMIT 1
      ${ROW_LOCK_SQL[lock]}`,
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Puts the units of a cancelled flash-sale order back on sale; returns the sale id, if any. */
+export async function returnFlashSaleUnits(orderId: number, db: Queryable) {
+  const { rows } = await db.query<{ id: number }>(
+    `UPDATE flash_sales f
+     SET remaining = f.remaining + oi.quantity
+     FROM orders o
+     JOIN order_items oi ON oi.order_id = o.id
+     WHERE o.id = $1 AND f.id = o.flash_sale_id AND f.remaining + oi.quantity <= f.quantity
+     RETURNING f.id`,
+    [orderId],
   );
   return rows[0]?.id ?? null;
 }

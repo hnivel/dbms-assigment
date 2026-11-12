@@ -4,7 +4,7 @@ export const createFlashSaleSchema = z
   .object({
     productId: z.number().int().positive(),
     quantity: z.number().int().min(1).max(10_000),
-    price: z.number().nonnegative(),
+    price: z.number().nonnegative().max(1_000_000_000).multipleOf(0.01),
     startsAt: z.iso.datetime({ offset: true }),
     endsAt: z.iso.datetime({ offset: true }),
   })

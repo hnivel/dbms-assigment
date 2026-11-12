@@ -28,7 +28,7 @@ export const register: RequestHandler = async (req, res) => {
 
 export const login: RequestHandler = async (req, res) => {
   assertSessionStoreUp();
-  const user = await authService.login(res.locals.body as LoginInput);
+  const user = await authService.login(res.locals.body as LoginInput, req.ip ?? 'unknown');
   await startSession(req, user);
   res.json(user);
 };
