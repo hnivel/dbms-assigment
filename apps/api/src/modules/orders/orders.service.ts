@@ -32,14 +32,16 @@ const CHECKOUTS_PER_MINUTE = 5;
 const toCents = (amount: number) => Math.round(amount * 100);
 
 async function enforceCheckoutRateLimit(userId: number) {
-  const key = redisKeys.checkoutRate(userId, Math.floor(Date.now() / 60_000));
+  const now = Date.now();
+  const key = redisKeys.checkoutRate(userId, Math.floor(now / 60_000));
   const [attempts] = await redis
     .multi()
     .incr(key)
     .expire(key, ttlSeconds.checkoutRate, 'NX')
     .exec();
   if (Number(attempts) > CHECKOUTS_PER_MINUTE) {
-    throw tooManyRequests('Too many checkout attempts, try again in a minute');
+    const secondsLeft = Math.ceil((60_000 - (now % 60_000)) / 1000);
+    throw tooManyRequests(`Too many checkout attempts, try again in ${secondsLeft} seconds`);
   }
 }
 

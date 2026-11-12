@@ -21,7 +21,7 @@ The shop has the two kinds of load that this assignment compares:
 
 | ID | Priority | Requirement | Actor | DBMS used |
 |---|---|---|---|---|
-| FR0 | [Must] | Register, log in, log out; sessions stored in Redis with a sliding 30-minute expiry | All | Redis (session Hash + TTL), PostgreSQL (users) |
+| FR0 | [Must] | Register, log in, log out; sessions stored in Redis with a sliding 30-minute expiry | All | Redis (session JSON string + TTL), PostgreSQL (users) |
 | FR1 | [Must] | Search and filter products by keyword, category, price range and in-stock only; sort by price, newest or rating; paginated | Guest | PostgreSQL (indexes), Redis (cached first page of popular queries) |
 | FR2 | [Must] | View product detail with average rating, review count and stock status | Guest | PostgreSQL (join + aggregate), Redis cache-aside with LFU eviction |
 | FR3 | [Must] | Manage cart: add item, change quantity, remove item, view cart total; cart expires after 7 days of inactivity | Customer | Redis (Hash per customer + TTL), PostgreSQL (prices and stock check) |
@@ -60,7 +60,7 @@ Seed data (script, fixed random seed): 20 categories, 10,000 products, 2,000 cus
 
 | Key | Type | TTL | Purpose |
 |---|---|---|---|
-| `session:{sessionId}` | Hash (user_id, role, created_at) | 30 min, sliding | FR0 login sessions |
+| `session:{sessionId}` | String (JSON written by `connect-redis`: cookie, user id and role) | 30 min, sliding | FR0 login sessions |
 | `cart:{userId}` | Hash (product_id to quantity) | 7 days, refreshed on change | FR3 |
 | `cache:product:{id}` | String (JSON) | 5 min | FR2 product detail cache-aside |
 | `cache:search:{hash of query}` | String (JSON) | 60 s | FR1 popular search pages |
@@ -108,9 +108,9 @@ PostgreSQL 18 primary  --->  PostgreSQL 18 replica (read-only product queries)
 Redis 8 (sessions, carts, cache, rankings, rate limits)  --->  Redis replica
 ```
 
-- Libraries: `pg` (node-postgres) with raw SQL (no ORM, so every query type is visible and quotable), `ioredis`, `argon2` for passwords, `zod`, `pino` logging. Frontend: React Router, React Query, TailwindCSS, Recharts for the dashboard and Lab charts.
-- One `docker-compose.yml` starts everything: `web`, `api`, `postgres-primary`, `postgres-replica`, `redis`, `redis-replica`. Seed with `npm run seed`.
-- Repository layout: `app/frontend`, `app/backend`, `app/db` (migrations, seed), `app/docker-compose.yml`. The existing `bench/` stays separate.
+- Libraries: `pg` (node-postgres) with raw SQL (no ORM, so every query type is visible and quotable), `redis` (node-redis), `argon2` for passwords, `zod`, `pino` logging. Frontend: React Router, React Query, TailwindCSS, Recharts for the dashboard and Lab charts.
+- `docker-compose.yml` starts the databases: `postgres`, `postgres-replica`, `redis`, `redis-replica` (`pnpm db:up`). The API and the web app run with `pnpm dev`. Seed with `pnpm db:seed` (`pnpm db:seed full` for the demo volume).
+- Repository layout: `apps/api` (Express API, `migrations/`, `scripts/` with seed and demos), `apps/web` (React SPA), `packages/shared` (zod schemas and types used by both), `docker-compose.yml` at the root.
 
 ### Main API endpoints
 
@@ -124,7 +124,7 @@ Redis 8 (sessions, carts, cache, rankings, rate limits)  --->  Redis replica
 | `POST /orders` (checkout) | FR4 |
 | `GET /orders`, `GET /orders/:id`, `POST /orders/:id/cancel` | FR5 |
 | `POST /products/:id/reviews`, `PATCH/DELETE /reviews/:id` | FR6 |
-| `POST/PATCH/DELETE /admin/products`, `/admin/categories`, `PATCH /admin/inventory/:productId` | FR7 |
+| `POST/PATCH/DELETE /admin/products`, `/admin/categories`, `PUT /admin/products/:id/stock` | FR7 |
 | `GET /admin/orders`, `PATCH /admin/orders/:id/status` | FR8 |
 | `GET /admin/stats/revenue`, `/admin/stats/top-products`, `/admin/stats/top-customers` | FR9 |
 | `GET /bestsellers` | FR10 |

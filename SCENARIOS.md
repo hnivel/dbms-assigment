@@ -32,7 +32,7 @@ Summary:
 
 **Why it matters.** Every request of a logged-in customer reads the session, and every cart click writes it. The data is small, extremely hot and temporary: a session must disappear after 30 minutes of inactivity and a forgotten cart after 7 days. Kept in PostgreSQL, each touch would be a durable write (WAL flush) and each change a new row version that VACUUM must clean up later, plus a scheduled job to delete expired rows.
 
-**How we solve it.** Sessions and carts live only in Redis. The session ID is a random token in an HttpOnly cookie; the server looks up `session:{id}` on every request and extends its expiry (sliding window). The cart is one Hash per customer. Checkout reads the cart from Redis, but prices and stock are always re-read from PostgreSQL, so a stale cart can never produce a wrong order.
+**How we solve it.** Sessions and carts live only in Redis. The session ID is a random token in an HttpOnly cookie; the server looks up `session:{id}` (a JSON string written by `connect-redis`) on every request and extends its expiry (sliding window). The cart is one Hash per customer. Checkout reads the cart from Redis, but prices and stock are always re-read from PostgreSQL, so a stale cart can never produce a wrong order.
 
 **What we use.**
 - Redis: Hash (`HSET`, `HGETALL`, `HINCRBY`, `HDEL`), `EXPIRE` with a sliding refresh, small Hashes stored in the compact `listpack` encoding.
@@ -40,7 +40,7 @@ Summary:
 
 **Demonstration.**
 1. Log in and add three products to the cart.
-2. In `redis-cli`: `KEYS session:*`, `HGETALL cart:<userId>`, `TTL session:<id>` (about 1800 s), `OBJECT ENCODING cart:<userId>` (`listpack`).
+2. In `redis-cli`: `KEYS session:*`, `GET session:<id>`, `HGETALL cart:<userId>`, `TTL session:<id>` (about 1800 s), `OBJECT ENCODING cart:<userId>` (`listpack`).
 3. Click around and run `TTL` again: the expiry is reset.
 4. Set `EXPIRE session:<id> 5`, wait, refresh the page: the customer is logged out with no cleanup job.
 
@@ -72,7 +72,7 @@ Summary:
 
 **Why it matters.** Customers search with a keyword and several filters at once (category, price range, in stock), then sort and page through results. With 10,000 products a full scan on every keystroke is slow; the database must find matching rows through indexes and the plan must stay efficient for every combination of filters.
 
-**How we solve it.** One parameterised SQL query with a composite `WHERE` clause. A trigram GIN index serves `name ILIKE '%keyword%'`, and a B-tree index on `(category_id, price)` serves category and price filters. The first page of popular searches is cached in Redis for 60 seconds.
+**How we solve it.** One parameterised SQL query with a composite `WHERE` clause. A trigram GIN index serves `name ILIKE '%keyword%'`, and a B-tree index on `(category_id, price)` serves category and price filters. Every search result page is cached in Redis for 60 seconds under a hash of its filters, so popular searches are served from memory.
 
 **What we use.**
 - PostgreSQL: `pg_trgm` extension, GIN and B-tree indexes, join with `inventory`, `ORDER BY ... LIMIT ... OFFSET`, `EXPLAIN (ANALYZE, BUFFERS)`.
@@ -122,9 +122,9 @@ Cancelling a pending order is also one transaction: status change and stock retu
 
 | Mode | How it works | Guarantee |
 |---|---|---|
-| Naive (demo only) | `SELECT stock` then, in application code, `UPDATE stock = stock - 1` | None: concurrent requests read the same value and oversell |
-| PostgreSQL | One statement: `UPDATE inventory SET stock = stock - 1 WHERE product_id = $1 AND stock > 0 RETURNING stock` inside the order transaction; the row lock makes concurrent buyers wait their turn | Exactly the available units are sold |
-| Redis gate | `DECR flash:{saleId}:remaining` first; a buyer who gets a negative value is refused immediately (and the counter is restored); only winners go on to the PostgreSQL order transaction | Exactly the available units are sold, and losers never reach the database |
+| Naive (demo only) | `SELECT remaining FROM flash_sales` then, in application code, `UPDATE flash_sales SET remaining = <value - 1>` | None: concurrent requests read the same value and oversell |
+| PostgreSQL | One statement: `UPDATE flash_sales SET remaining = remaining - 1 WHERE id = $1 AND remaining > 0 RETURNING ...` inside the order transaction; the row lock makes concurrent buyers wait their turn | Exactly the available units are sold |
+| Redis gate | `DECR flash:{saleId}:stock` first; a buyer who gets a negative value is refused immediately (and the counter is restored); only winners go on to the PostgreSQL order transaction | Exactly the available units are sold, and losers never reach the database |
 
 The lab (scenario 11) adds the same read-then-write purchase run under other guarantees:
 
@@ -228,7 +228,7 @@ The lab (scenario 11) adds the same read-then-write purchase run under other gua
 
 **Why it matters.** Browsing (search, product pages) is most of the shop's database load, and a single database server is also a single point of failure. Reads should be spread out, and the shop should survive losing a cache server.
 
-**How we solve it.** A PostgreSQL streaming replica receives the primary's WAL continuously. Product search and product pages that miss the cache read from the replica; anything a customer has just written (their own orders, the checkout itself) reads from the primary, so customers always see their own writes. Redis has a replica too; if a Redis node is down, the API falls back to PostgreSQL for cached pages instead of failing.
+**How we solve it.** A PostgreSQL streaming replica receives the primary's WAL continuously. Product search reads from the replica; product pages that miss the cache, and anything a customer has just written (their own orders, the checkout itself), read from the primary, so an admin's edit and a customer's own writes are visible at once. Redis has a replica too (`redis-replica`, read-only). If Redis is down, the API does not wait for it: product pages, search and best sellers are built from PostgreSQL, while signing in and the signed-in pages (cart, checkout, orders) answer 503 or 401 until Redis returns.
 
 **What we use.**
 - PostgreSQL: streaming replication, hot standby (read-only queries on the replica), `pg_stat_replication`.
@@ -237,7 +237,7 @@ The lab (scenario 11) adds the same read-then-write purchase run under other gua
 **Demonstration.**
 1. As admin, create a product; within milliseconds it is visible in a search served by the replica. `pg_stat_replication` shows the replay lag.
 2. Try a write directly on the replica in `psql`: refused (`cannot execute INSERT in a read-only transaction`).
-3. Stop the Redis replica, then the Redis primary: the shop keeps working (slower, pages built from PostgreSQL); carts are unavailable until Redis returns.
+3. Stop the Redis replica, then the Redis primary (`docker stop bk-mart-redis-1`): browsing keeps working (pages built from PostgreSQL, no best-seller rank), signing in answers 503 and the cart 401. Start Redis again: the existing sessions and carts are back, replayed from the AOF.
 
 **What it reflects.** Scaling reads through replication, the consistency trade-off of reading from a replica, and graceful degradation. Report sections 4.6 and 6.5: the replica stayed within 15 ms of the primary under load, and synchronous replication would cost about 10% of throughput.
 
