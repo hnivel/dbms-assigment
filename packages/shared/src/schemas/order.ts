@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ShippingAddress } from './address.js';
 
 export const orderStatusSchema = z.enum(['pending', 'paid', 'shipped', 'delivered', 'cancelled']);
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
@@ -32,6 +33,8 @@ export interface OrderSummary {
 
 export interface OrderDetail extends OrderSummary {
   addressId: number | null;
+  /** The address as it was at checkout; later edits or deletion of the address do not change it. */
+  shippingAddress: ShippingAddress | null;
   items: OrderItem[];
   payment: { method: string; status: string; amount: number; paidAt: string | null } | null;
 }

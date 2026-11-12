@@ -1,5 +1,5 @@
 import type { Request, RequestHandler } from 'express';
-import type { LoginInput, PublicUser, RegisterInput } from '@bk-mart/shared';
+import type { LoginInput, PublicUser, RegisterInput, UpdateProfileInput } from '@bk-mart/shared';
 import { unauthorized } from '../../lib/errors.js';
 import * as authService from './auth.service.js';
 
@@ -35,6 +35,15 @@ export const logout: RequestHandler = (req, res, next) => {
 
 export const me: RequestHandler = async (req, res) => {
   const user = await authService.getUser(req.session.user!.id);
+  if (!user) throw unauthorized();
+  res.json(user);
+};
+
+export const updateMe: RequestHandler = async (req, res) => {
+  const user = await authService.updateProfile(
+    req.session.user!.id,
+    res.locals.body as UpdateProfileInput,
+  );
   if (!user) throw unauthorized();
   res.json(user);
 };

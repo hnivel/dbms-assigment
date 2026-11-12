@@ -21,4 +21,9 @@ describe('API without database access', () => {
     const response = await request(app).get('/api/auth/me');
     expect(response.status).toBe(401);
   });
+
+  it('requires a session for the address book', async () => {
+    const response = await request(app).get('/api/addresses');
+    expect(response.status).toBe(401);
+  });
 });

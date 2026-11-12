@@ -73,12 +73,11 @@ async function placeOrder(userId: number, input: CheckoutInput): Promise<OrderDe
   if (cart.size === 0) throw badRequest('Cart is empty');
 
   const { orderId, lines } = await withTransaction(async (client) => {
-    if (
-      input.addressId !== null &&
-      !(await repository.addressBelongsToUser(input.addressId, userId, client))
-    ) {
-      throw notFound('Address not found');
-    }
+    const shippingAddress =
+      input.addressId === null
+        ? null
+        : await repository.findShippingAddress(input.addressId, userId, client);
+    if (input.addressId !== null && !shippingAddress) throw notFound('Address not found');
 
     const stock = await repository.lockInventory([...cart.keys()], client);
     const lines = [...cart].map(([productId, quantity]) => {
@@ -95,7 +94,7 @@ async function placeOrder(userId: number, input: CheckoutInput): Promise<OrderDe
       lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0) / 100;
 
     const orderId = await repository.insertOrder(
-      { userId, addressId: input.addressId, total },
+      { userId, addressId: input.addressId, shippingAddress, total },
       client,
     );
     await repository.insertOrderItems(orderId, lines, client);

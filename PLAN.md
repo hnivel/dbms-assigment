@@ -42,11 +42,11 @@ The shop has the two kinds of load that this assignment compares:
 | Table | Key columns | Notes |
 |---|---|---|
 | `users` | id, email (unique), password_hash, full_name, role (customer/admin), created_at | |
-| `addresses` | id, user_id (FK), line, city, phone, is_default | FR12 |
+| `addresses` | id, user_id (FK), line, city, phone, is_default | FR12; at most one default per user (partial unique index), changes serialised by locking the user row |
 | `categories` | id, name (unique), parent_id (FK, nullable) | One level of nesting |
 | `products` | id, category_id (FK), name, description, price, created_at, is_active | GIN trigram index on name, B-tree on (category_id, price) |
 | `inventory` | product_id (PK, FK), stock, reserved, updated_at | Separate table so stock updates do not bloat `products` (fillfactor 70, see report E6) |
-| `orders` | id, user_id (FK), address_id (FK), status, total, created_at, updated_at | Index on (user_id, created_at), (status, created_at) |
+| `orders` | id, user_id (FK), address_id (FK), shipping_address (jsonb snapshot taken at checkout), status, total, created_at, updated_at | Index on (user_id, created_at), (status, created_at) |
 | `order_items` | order_id (FK), product_id (FK), quantity, unit_price | PK (order_id, product_id) |
 | `payments` | id, order_id (FK, unique), method, amount, status, paid_at | Simulated payment |
 | `reviews` | id, user_id (FK), product_id (FK), rating (CHECK 1..5), body, created_at | UNIQUE (user_id, product_id) |
@@ -117,6 +117,7 @@ Redis 8 (sessions, carts, cache, rankings, rate limits)  --->  Redis replica
 | Method and path | FR |
 |---|---|
 | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | FR0 |
+| `PATCH /auth/me`, `GET/POST /addresses`, `PATCH/DELETE /addresses/:id` | FR12 |
 | `GET /products?q=&category=&min=&max=&inStock=&sort=&page=` | FR1 |
 | `GET /products/:id` | FR2 |
 | `GET/POST/PATCH/DELETE /cart/items` | FR3 |

@@ -5,6 +5,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   RowLock,
+  ShippingAddress,
 } from '@bk-mart/shared';
 import { pool, type Queryable } from '../../db/pool.js';
 import { ROW_LOCK_SQL } from '../../db/transaction.js';
@@ -60,21 +61,32 @@ export async function lockInventory(
   );
 }
 
-export async function addressBelongsToUser(addressId: number, userId: number, db: Queryable) {
-  const { rowCount } = await db.query('SELECT 1 FROM addresses WHERE id = $1 AND user_id = $2', [
-    addressId,
-    userId,
-  ]);
-  return rowCount === 1;
+/** FOR SHARE keeps the address unchanged until the order holding its snapshot commits. */
+export async function findShippingAddress(
+  addressId: number,
+  userId: number,
+  db: Queryable,
+): Promise<ShippingAddress | null> {
+  const { rows } = await db.query<ShippingAddress>(
+    'SELECT line, city, phone FROM addresses WHERE id = $1 AND user_id = $2 FOR SHARE',
+    [addressId, userId],
+  );
+  return rows[0] ?? null;
 }
 
 export async function insertOrder(
-  order: { userId: number; addressId: number | null; total: number },
+  order: {
+    userId: number;
+    addressId: number | null;
+    shippingAddress?: ShippingAddress | null;
+    total: number;
+  },
   db: Queryable,
 ): Promise<number> {
   const { rows } = await db.query<{ id: number }>(
-    'INSERT INTO orders (user_id, address_id, total) VALUES ($1, $2, $3) RETURNING id',
-    [order.userId, order.addressId, order.total],
+    `INSERT INTO orders (user_id, address_id, shipping_address, total)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [order.userId, order.addressId, order.shippingAddress ?? null, order.total],
   );
   return rows[0]!.id;
 }
@@ -127,6 +139,7 @@ interface OrderDetailRow {
   status: OrderStatus;
   total: number;
   address_id: number | null;
+  shipping_address: ShippingAddress | null;
   created_at: Date;
   items: { productId: number; name: string; quantity: number; unitPrice: number }[];
   payment: { method: string; status: string; amount: number; paidAt: string | null } | null;
@@ -138,7 +151,7 @@ export async function findOrderDetail(
   db: Queryable = pool,
 ): Promise<OrderDetail | null> {
   const { rows } = await db.query<OrderDetailRow>(
-    `SELECT o.id, o.status, o.total, o.address_id, o.created_at,
+    `SELECT o.id, o.status, o.total, o.address_id, o.shipping_address, o.created_at,
             json_agg(json_build_object(
                 'productId', oi.product_id, 'name', p.name,
                 'quantity', oi.quantity, 'unitPrice', oi.unit_price
@@ -170,6 +183,7 @@ export async function findOrderDetail(
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
     createdAt: row.created_at.toISOString(),
     addressId: row.address_id,
+    shippingAddress: row.shipping_address,
     items,
     payment: row.payment && { ...row.payment, amount: Number(row.payment.amount) },
   };
