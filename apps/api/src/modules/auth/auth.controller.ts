@@ -1,6 +1,7 @@
 import type { Request, RequestHandler } from 'express';
 import type { LoginInput, PublicUser, RegisterInput, UpdateProfileInput } from '@bk-mart/shared';
-import { unauthorized } from '../../lib/errors.js';
+import { serviceUnavailable, unauthorized } from '../../lib/errors.js';
+import { redis } from '../../redis/client.js';
 import * as authService from './auth.service.js';
 
 // A new session ID on every login prevents session fixation.
@@ -14,13 +15,19 @@ function startSession(req: Request, user: PublicUser): Promise<void> {
   });
 }
 
+function assertSessionStoreUp() {
+  if (!redis.isReady) throw serviceUnavailable('Signing in is unavailable, try again shortly');
+}
+
 export const register: RequestHandler = async (req, res) => {
+  assertSessionStoreUp();
   const user = await authService.register(res.locals.body as RegisterInput);
   await startSession(req, user);
   res.status(201).json(user);
 };
 
 export const login: RequestHandler = async (req, res) => {
+  assertSessionStoreUp();
   const user = await authService.login(res.locals.body as LoginInput);
   await startSession(req, user);
   res.json(user);
