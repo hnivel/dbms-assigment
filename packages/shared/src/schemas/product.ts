@@ -59,17 +59,28 @@ export interface BestSeller {
   unitsSold: number;
 }
 
-export const createProductSchema = z.object({
+// Defaults belong to the create schema only: in a partial update a default would overwrite
+// every field the request leaves out.
+const productFields = {
   categoryId: z.number().int().positive(),
   name: z.string().trim().min(1).max(200),
-  description: z.string().trim().max(5_000).default(''),
-  price: z.number().nonnegative().max(1_000_000_000),
+  description: z.string().trim().max(5_000),
+  price: z.number().nonnegative().max(1_000_000_000).multipleOf(0.01),
+  isActive: z.boolean(),
+};
+
+export const createProductSchema = z.object({
+  ...productFields,
+  description: productFields.description.default(''),
   stock: z.number().int().min(0).default(0),
-  isActive: z.boolean().default(true),
+  isActive: productFields.isActive.default(true),
 });
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 
-export const updateProductSchema = createProductSchema.omit({ stock: true }).partial();
+export const updateProductSchema = z
+  .object(productFields)
+  .partial()
+  .refine((input) => Object.keys(input).length > 0, { message: 'Nothing to update' });
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 export const updateStockSchema = z.object({ stock: z.number().int().min(0) });

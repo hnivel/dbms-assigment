@@ -7,11 +7,19 @@ export const categorySchema = z.object({
 });
 export type Category = z.infer<typeof categorySchema>;
 
-export const createCategorySchema = z.object({
+const categoryFields = {
   name: z.string().trim().min(1).max(100),
-  parentId: z.number().int().positive().nullable().default(null),
+  parentId: z.number().int().positive().nullable(),
+};
+
+export const createCategorySchema = z.object({
+  ...categoryFields,
+  parentId: categoryFields.parentId.default(null),
 });
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 
-export const updateCategorySchema = createCategorySchema.partial();
+export const updateCategorySchema = z
+  .object(categoryFields)
+  .partial()
+  .refine((input) => Object.keys(input).length > 0, { message: 'Nothing to update' });
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
