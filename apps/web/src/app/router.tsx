@@ -18,6 +18,7 @@ import { AdminOrdersPage } from '@/features/orders/admin-orders-page';
 import { CheckoutPage } from '@/features/orders/checkout-page';
 import { OrderDetailPage } from '@/features/orders/order-detail-page';
 import { OrdersPage } from '@/features/orders/orders-page';
+import { AdminDashboardPage } from '@/features/stats/admin-dashboard-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 
 // Pages that need a session go under `<RequireAuth />` (customer) or
@@ -54,6 +55,7 @@ export const router = createBrowserRouter([
               { path: 'products/new', element: <AdminNewProductPage /> },
               { path: 'products/:id', element: <AdminProductPage /> },
               { path: 'categories', element: <AdminCategoriesPage /> },
+              { path: 'dashboard', element: <AdminDashboardPage /> },
               { path: 'lab', element: <LabPage /> },
             ],
           },
