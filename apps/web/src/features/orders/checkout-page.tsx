@@ -3,6 +3,8 @@ import { Banknote, CreditCard, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
+import { AddressPicker } from '@/features/account/address-picker';
+import { useAddresses } from '@/features/account/api';
 import { useCart } from '@/features/cart/api';
 import { ApiError } from '@/lib/api-client';
 import { formatPrice } from '@/lib/format';
@@ -30,6 +32,8 @@ function CheckoutError({ error }: { error: Error }) {
   if (error instanceof ApiError) {
     if (error.status === 402) {
       message = 'Your card payment was declined. Nothing was charged and your cart is unchanged.';
+    } else if (error.status === 404) {
+      message = 'That delivery address no longer exists. Choose another one and try again.';
     } else if (error.status === 409) {
       message = (
         <>
@@ -57,8 +61,10 @@ function CheckoutError({ error }: { error: Error }) {
 
 export function CheckoutPage() {
   const cart = useCart();
+  const addresses = useAddresses();
   const placeOrder = usePlaceOrder();
   const navigate = useNavigate();
+  const [chosenAddressId, setChosenAddressId] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [simulatePaymentFailure, setSimulatePaymentFailure] = useState(false);
 
@@ -91,16 +97,30 @@ export function CheckoutPage() {
   }
 
   const hasUnavailable = items.some((line) => !line.available);
+  // Until the customer picks one (or if the pick was deleted meanwhile) the order goes to the
+  // default address, which the API lists first.
+  const address =
+    addresses.data?.find((candidate) => candidate.id === chosenAddressId) ??
+    addresses.data?.[0] ??
+    null;
 
-  const submit = () =>
+  const submit = () => {
+    if (!address) return;
     placeOrder.mutate(
       {
-        addressId: null,
+        addressId: address.id,
         paymentMethod,
         simulatePaymentFailure: paymentMethod === 'card' && simulatePaymentFailure,
       },
-      { onSuccess: (order) => navigate(`/orders/${order.id}`, { state: { placed: true } }) },
+      {
+        onSuccess: (order) => navigate(`/orders/${order.id}`, { state: { placed: true } }),
+        // A 404 means the address was deleted elsewhere, so show the addresses that remain.
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 404) void addresses.refetch();
+        },
+      },
     );
+  };
 
   return (
     <section className="space-y-4">
@@ -111,6 +131,12 @@ export function CheckoutPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem] lg:items-start">
         <div className="space-y-6">
+          <AddressPicker
+            addresses={addresses}
+            selectedId={address?.id ?? null}
+            onSelect={setChosenAddressId}
+          />
+
           <fieldset className="space-y-3 rounded-2xl border bg-card p-4 shadow-xs sm:p-6">
             <legend className="float-left mb-3 text-lg font-semibold">Payment method</legend>
             <div className="clear-both grid gap-3 sm:grid-cols-2">
@@ -160,13 +186,6 @@ export function CheckoutPage() {
             )}
           </fieldset>
 
-          <section className="space-y-1 rounded-2xl border bg-card p-4 shadow-xs sm:p-6">
-            <h2 className="text-lg font-semibold">Shipping</h2>
-            <p className="text-sm text-muted-foreground">
-              Choosing a delivery address is coming soon. For now orders are placed without one.
-            </p>
-          </section>
-
           <section
             aria-labelledby="review-heading"
             className="rounded-2xl border bg-card p-4 shadow-xs sm:p-6"
@@ -206,6 +225,14 @@ export function CheckoutPage() {
             <span className="text-muted-foreground">Items</span>
             <span>{itemCount}</span>
           </div>
+          {address && (
+            <div className="flex justify-between gap-4 text-sm">
+              <span className="shrink-0 text-muted-foreground">Deliver to</span>
+              <span className="truncate" title={`${address.line}, ${address.city}`}>
+                {address.line}, {address.city}
+              </span>
+            </div>
+          )}
           <div className="flex items-baseline justify-between border-t pt-3 font-semibold">
             <span>Total</span>
             <span className="text-xl text-price">{formatPrice(total)}</span>
@@ -221,10 +248,15 @@ export function CheckoutPage() {
           ) : (
             placeOrder.error && <CheckoutError error={placeOrder.error} />
           )}
+          {addresses.data && !address && (
+            <p className="text-sm text-muted-foreground">
+              Add a delivery address to place the order.
+            </p>
+          )}
           <Button
             size="lg"
             className="w-full"
-            disabled={hasUnavailable || placeOrder.isPending}
+            disabled={hasUnavailable || !address || placeOrder.isPending}
             onClick={submit}
           >
             {placeOrder.isPending ? 'Placing order...' : `Place order · ${formatPrice(total)}`}
