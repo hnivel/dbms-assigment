@@ -7,6 +7,7 @@ const TABS = [
   { to: '/admin/products', label: 'Products' },
   { to: '/admin/categories', label: 'Categories' },
   { to: '/admin/dashboard', label: 'Dashboard' },
+  { to: '/admin/flash-sales', label: 'Flash sales' },
   { to: '/admin/lab', label: 'Concurrency lab' },
 ];
 

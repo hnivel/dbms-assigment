@@ -2,6 +2,7 @@ import type { BestSeller } from '@bk-mart/shared';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
+import { FlashSalesSection } from '@/features/flash-sales/flash-sales-section';
 import { formatPrice } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useBestSellers, useCategories } from './api';
@@ -108,6 +109,7 @@ export function HomePage() {
   return (
     <div className="space-y-8">
       <Hero />
+      <FlashSalesSection />
       <BestSellers />
       <section className="space-y-4">
         <h2 className="text-xl font-semibold">Shop by category</h2>

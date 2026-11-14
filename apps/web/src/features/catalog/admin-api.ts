@@ -51,10 +51,11 @@ export function useDeleteCategory() {
 }
 
 /** Unlike the shop's product page, this also returns products that are not active. */
-export function useAdminProduct(id: number) {
+export function useAdminProduct(id: number, { enabled = true } = {}) {
   return useQuery({
     queryKey: adminProductKey(id),
     queryFn: () => api.get<AdminProduct>(`/admin/products/${id}`),
+    enabled,
     retry: (failures, error) =>
       !(error instanceof ApiError && error.status === 404) && failures < 1,
   });
