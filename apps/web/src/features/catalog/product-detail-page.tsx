@@ -1,3 +1,4 @@
+import { Trophy } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { AddToCart } from '@/features/cart/add-to-cart';
@@ -61,6 +62,16 @@ export function ProductDetailPage() {
               </>
             )}
           </p>
+          {data.rank !== null && (
+            <p>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 rounded-full bg-rating/20 px-2.5 py-0.5 text-sm font-medium hover:bg-rating/30"
+              >
+                <Trophy aria-hidden className="size-4" />#{data.rank} best seller in the shop
+              </Link>
+            </p>
+          )}
           <div className="flex items-baseline gap-4">
             <span className="text-3xl font-bold text-price">{formatPrice(data.price)}</span>
             <StockLabel stock={data.stock} />

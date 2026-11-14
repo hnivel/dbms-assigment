@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
+  BestSeller,
   Category,
   Paginated,
   ProductDetail,
@@ -45,5 +46,15 @@ export function useCategories() {
     queryKey: ['categories', 'all'],
     queryFn: () => api.get<Paginated<Category>>('/categories?pageSize=100'),
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+export const BEST_SELLERS_LIMIT = 10;
+
+/** The ranking moves with every order, so it is fetched again on each visit instead of kept fresh. */
+export function useBestSellers() {
+  return useQuery({
+    queryKey: ['bestsellers', BEST_SELLERS_LIMIT],
+    queryFn: () => api.get<BestSeller[]>(`/bestsellers?limit=${BEST_SELLERS_LIMIT}`),
   });
 }
