@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { createReviewSchema, type CreateReviewInput } from '@bk-mart/shared';
 import { Controller, useForm } from 'react-hook-form';
 import type { z } from 'zod';
+import { textareaClass } from '@/components/field-styles';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { StarPicker } from './stars';
@@ -47,7 +48,7 @@ export function ReviewForm({
           id="review-body"
           rows={4}
           aria-invalid={errors.body ? true : undefined}
-          className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+          className={textareaClass}
           {...form.register('body')}
         />
         {errors.body && <p className="text-sm text-destructive">{errors.body.message}</p>}

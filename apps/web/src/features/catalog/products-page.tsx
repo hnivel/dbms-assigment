@@ -1,12 +1,14 @@
-import { productSearchQuerySchema, type Category, type ProductSort } from '@bk-mart/shared';
+import { productSearchQuerySchema, type ProductSort } from '@bk-mart/shared';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
+import { selectClass } from '@/components/field-styles';
 import { Pagination } from '@/components/pagination';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { useCategories, useProductSearch } from './api';
+import { orderCategories } from './category-tree';
 import { ProductCard } from './product-card';
 
 const SORT_LABELS: Record<ProductSort, string> = {
@@ -16,22 +18,7 @@ const SORT_LABELS: Record<ProductSort, string> = {
   rating: 'Top rated',
 };
 
-const selectClass =
-  'h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
-
 type ParamPatch = Record<string, string | undefined>;
-
-/** Top-level categories first, each followed by its children. */
-function orderCategories(categories: Category[]) {
-  return categories
-    .filter((category) => category.parentId === null)
-    .flatMap((parent) => [
-      { category: parent, depth: 0 },
-      ...categories
-        .filter((category) => category.parentId === parent.id)
-        .map((category) => ({ category, depth: 1 })),
-    ]);
-}
 
 function PriceRange({
   minPrice,

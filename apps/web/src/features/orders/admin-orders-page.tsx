@@ -1,6 +1,7 @@
 import { adminOrderQuerySchema, orderStatusSchema, type AdminOrderSummary } from '@bk-mart/shared';
 import { useMemo, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
+import { selectClass } from '@/components/field-styles';
 import { Pagination } from '@/components/pagination';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,9 +12,6 @@ import { useAdminOrders } from './admin-api';
 import { STATUS_LABELS } from './order-status';
 import { NextStepButton } from './admin-status-actions';
 import { OrderStatusBadge } from './order-status-badge';
-
-const selectClass =
-  'h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 /**
  * Opens the admin order page, passing the email along because the detail API does not return
