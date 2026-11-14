@@ -4,6 +4,8 @@ import { pool } from './pool.js';
 
 const PG_SERIALIZATION_FAILURE = '40001';
 const PG_LOCK_NOT_AVAILABLE = '55P03';
+const PG_CHECK_VIOLATION = '23514';
+const PG_FOREIGN_KEY_VIOLATION = '23503';
 const MAX_SERIALIZATION_RETRIES = 100;
 
 const ISOLATION_SQL: Record<IsolationLevel, string> = {
@@ -27,21 +29,32 @@ export async function withTransaction<T>(
   isolationLevel: IsolationLevel = 'read-committed',
 ): Promise<T> {
   const client = await pool.connect();
+  let brokenConnection: Error | undefined;
   try {
     await client.query(`BEGIN ISOLATION LEVEL ${ISOLATION_SQL[isolationLevel]}`);
     const result = await work(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    // A failed ROLLBACK means the connection is unusable: report the original error and
+    // let the pool discard the client.
+    await client.query('ROLLBACK').catch((rollbackError: Error) => {
+      brokenConnection = rollbackError;
+    });
     throw error;
   } finally {
-    client.release();
+    client.release(brokenConnection);
   }
 }
 
 export const isSerializationFailure = (error: unknown) =>
   (error as { code?: string }).code === PG_SERIALIZATION_FAILURE;
+
+export const isForeignKeyViolation = (error: unknown) =>
+  (error as { code?: string }).code === PG_FOREIGN_KEY_VIOLATION;
+
+export const isCheckViolation = (error: unknown) =>
+  (error as { code?: string }).code === PG_CHECK_VIOLATION;
 
 /** Raised by NOWAIT when the row is already locked. */
 export const isLockNotAvailable = (error: unknown) =>

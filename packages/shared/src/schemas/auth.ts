@@ -10,6 +10,9 @@ export const registerSchema = z.object({
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
+export const updateProfileSchema = registerSchema.pick({ fullName: true });
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   password: z.string().min(1),

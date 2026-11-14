@@ -11,6 +11,7 @@ import type {
 } from '@bk-mart/shared';
 import { isProduction } from '../../config/env.js';
 import {
+  isCheckViolation,
   isLockNotAvailable,
   withRetriedTransaction,
   withTransaction,
@@ -64,13 +65,19 @@ export const listActive = () => repository.listActiveFlashSales();
 /** One unit per purchase, paid at the sale price, recorded as a normal order. */
 async function placeFlashOrder(
   userId: number,
-  sale: { productId: number; price: number },
+  sale: { id: number; productId: number; price: number },
   client: pg.PoolClient,
 ) {
   const line = { productId: sale.productId, quantity: 1, unitPrice: sale.price };
-  const orderId = await orders.insertOrder({ userId, addressId: null, total: sale.price }, client);
+  const orderId = await orders.insertOrder(
+    { userId, addressId: null, flashSaleId: sale.id, total: sale.price },
+    client,
+  );
   await orders.insertOrderItems(orderId, [line], client);
-  await orders.adjustStock([line], client);
+  // The sale's units are not reserved, so ordinary orders may have taken the last stock.
+  await orders.adjustStock([line], client).catch((error: unknown) => {
+    throw isCheckViolation(error) ? soldOut() : error;
+  });
   await orders.insertPayment({ orderId, method: 'card', amount: sale.price }, client);
   await orders.setOrderStatus(orderId, 'paid', client);
   return orderId;
@@ -87,7 +94,7 @@ const buyAtomically = (saleId: number, userId: number) =>
   withTransaction(async (client) => {
     const sale = await repository.claimUnit(saleId, client);
     if (!sale) throw soldOut();
-    const orderId = await placeFlashOrder(userId, sale, client);
+    const orderId = await placeFlashOrder(userId, { id: saleId, ...sale }, client);
     return { orderId, productId: sale.productId, retries: 0 };
   });
 
@@ -104,7 +111,7 @@ async function readThenWrite(
   await repository.writeRemaining(saleId, sale.remaining - 1, client);
   const orderId = await placeFlashOrder(
     userId,
-    { productId: sale.product_id, price: sale.price },
+    { id: saleId, productId: sale.product_id, price: sale.price },
     client,
   );
   return { orderId, productId: sale.product_id };
@@ -130,13 +137,47 @@ const buyWithRowLock = (lock: RowLock) => async (saleId: number, userId: number)
   }
 };
 
+// Lua runs atomically in Redis: the check and the decrement cannot interleave with other buyers,
+// and a missing counter is reported (-2) instead of being created by DECR.
+const TAKE_UNIT = `
+  local remaining = redis.call('GET', KEYS[1])
+  if not remaining then return -2 end
+  if tonumber(remaining) <= 0 then return -1 end
+  return redis.call('DECR', KEYS[1])`;
+const COUNTER_MISSING = -2;
+
+// Gives a unit back only while the counter exists, so an expired sale leaves no key behind.
+const RETURN_UNIT = `
+  if redis.call('EXISTS', KEYS[1]) == 0 then return nil end
+  return redis.call('INCR', KEYS[1])`;
+
+const returnUnit = (key: string) => redis.eval(RETURN_UNIT, { keys: [key] });
+
+/** After a cancelled flash-sale order commits, its unit goes back to the Redis gate too. */
+export const returnUnitToGate = (saleId: number) => returnUnit(redisKeys.flashSaleStock(saleId));
+
+/**
+ * Recreates a lost counter (Redis restarted without it, or it was evicted) from the system of
+ * record. NX keeps a counter that another buyer recreated first.
+ */
+async function restoreCounter(saleId: number, key: string) {
+  const sale = await repository.findRunningSaleCounter(saleId);
+  if (!sale) throw soldOut();
+  await redis.set(key, sale.remaining, {
+    condition: 'NX',
+    expiration: { type: 'EXAT', value: Math.ceil(sale.endsAt.getTime() / 1000) },
+  });
+}
+
 /** Redis rejects losers atomically; only winners reach the PostgreSQL transaction. */
 async function buyWithRedisGate(saleId: number, userId: number) {
   const key = redisKeys.flashSaleStock(saleId);
-  if ((await redis.decr(key)) < 0) {
-    await redis.incr(key);
-    throw soldOut();
+  let taken = Number(await redis.eval(TAKE_UNIT, { keys: [key] }));
+  if (taken === COUNTER_MISSING) {
+    await restoreCounter(saleId, key);
+    taken = Number(await redis.eval(TAKE_UNIT, { keys: [key] }));
   }
+  if (taken < 0) throw soldOut();
   return finishAfterRedisClaim(key, saleId, userId, 0);
 }
 
@@ -147,6 +188,7 @@ async function buyWithRedisGate(saleId: number, userId: number) {
  */
 async function buyWithRedisWatch(saleId: number, userId: number) {
   const key = redisKeys.flashSaleStock(saleId);
+  if (!(await redis.exists(key))) await restoreCounter(saleId, key);
   const connection = await redis.duplicate().connect();
   let retries = 0;
   try {
@@ -174,7 +216,7 @@ async function finishAfterRedisClaim(key: string, saleId: number, userId: number
   try {
     return { ...(await buyAtomically(saleId, userId)), retries };
   } catch (error) {
-    await redis.incr(key);
+    await returnUnit(key);
     throw error;
   }
 }

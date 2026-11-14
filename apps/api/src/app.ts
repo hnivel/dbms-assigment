@@ -5,6 +5,7 @@ import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { addressesRouter } from './modules/addresses/addresses.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import {
   adminBestsellersRouter,
@@ -37,6 +38,7 @@ export function createApp() {
   api.use('/health', healthRouter);
   api.use(sessionMiddleware);
   api.use('/auth', authRouter);
+  api.use('/addresses', addressesRouter);
   api.use('/categories', categoriesRouter);
   api.use('/products', productsRouter);
   api.use('/cart', cartRouter);

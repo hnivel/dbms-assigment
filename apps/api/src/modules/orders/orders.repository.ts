@@ -5,6 +5,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   RowLock,
+  ShippingAddress,
 } from '@bk-mart/shared';
 import { pool, type Queryable } from '../../db/pool.js';
 import { ROW_LOCK_SQL } from '../../db/transaction.js';
@@ -60,21 +61,39 @@ export async function lockInventory(
   );
 }
 
-export async function addressBelongsToUser(addressId: number, userId: number, db: Queryable) {
-  const { rowCount } = await db.query('SELECT 1 FROM addresses WHERE id = $1 AND user_id = $2', [
-    addressId,
-    userId,
-  ]);
-  return rowCount === 1;
+/** FOR SHARE keeps the address unchanged until the order holding its snapshot commits. */
+export async function findShippingAddress(
+  addressId: number,
+  userId: number,
+  db: Queryable,
+): Promise<ShippingAddress | null> {
+  const { rows } = await db.query<ShippingAddress>(
+    'SELECT line, city, phone FROM addresses WHERE id = $1 AND user_id = $2 FOR SHARE',
+    [addressId, userId],
+  );
+  return rows[0] ?? null;
 }
 
 export async function insertOrder(
-  order: { userId: number; addressId: number | null; total: number },
+  order: {
+    userId: number;
+    addressId: number | null;
+    shippingAddress?: ShippingAddress | null;
+    flashSaleId?: number;
+    total: number;
+  },
   db: Queryable,
 ): Promise<number> {
   const { rows } = await db.query<{ id: number }>(
-    'INSERT INTO orders (user_id, address_id, total) VALUES ($1, $2, $3) RETURNING id',
-    [order.userId, order.addressId, order.total],
+    `INSERT INTO orders (user_id, address_id, shipping_address, flash_sale_id, total)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [
+      order.userId,
+      order.addressId,
+      order.shippingAddress ?? null,
+      order.flashSaleId ?? null,
+      order.total,
+    ],
   );
   return rows[0]!.id;
 }
@@ -93,14 +112,22 @@ export async function insertOrderItems(orderId: number, lines: OrderLine[], db: 
   );
 }
 
-/** Positive quantities take stock out, negative quantities put it back. */
+/**
+ * Positive quantities take stock out, negative quantities put it back. Rows are locked in product
+ * id order first, as in `lockInventory`, so concurrent checkouts and cancellations cannot deadlock.
+ */
 export async function adjustStock(lines: { productId: number; quantity: number }[], db: Queryable) {
+  const productIds = lines.map((line) => line.productId);
+  await db.query(
+    'SELECT 1 FROM inventory WHERE product_id = ANY($1::bigint[]) ORDER BY product_id FOR UPDATE',
+    [productIds],
+  );
   await db.query(
     `UPDATE inventory i
      SET stock = i.stock - line.quantity, updated_at = now()
      FROM unnest($1::bigint[], $2::int[]) AS line(product_id, quantity)
      WHERE i.product_id = line.product_id`,
-    [lines.map((line) => line.productId), lines.map((line) => line.quantity)],
+    [productIds, lines.map((line) => line.quantity)],
   );
 }
 
@@ -127,6 +154,7 @@ interface OrderDetailRow {
   status: OrderStatus;
   total: number;
   address_id: number | null;
+  shipping_address: ShippingAddress | null;
   created_at: Date;
   items: { productId: number; name: string; quantity: number; unitPrice: number }[];
   payment: { method: string; status: string; amount: number; paidAt: string | null } | null;
@@ -138,7 +166,7 @@ export async function findOrderDetail(
   db: Queryable = pool,
 ): Promise<OrderDetail | null> {
   const { rows } = await db.query<OrderDetailRow>(
-    `SELECT o.id, o.status, o.total, o.address_id, o.created_at,
+    `SELECT o.id, o.status, o.total, o.address_id, o.shipping_address, o.created_at,
             json_agg(json_build_object(
                 'productId', oi.product_id, 'name', p.name,
                 'quantity', oi.quantity, 'unitPrice', oi.unit_price
@@ -170,6 +198,7 @@ export async function findOrderDetail(
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
     createdAt: row.created_at.toISOString(),
     addressId: row.address_id,
+    shippingAddress: row.shipping_address,
     items,
     payment: row.payment && { ...row.payment, amount: Number(row.payment.amount) },
   };
@@ -301,6 +330,20 @@ export async function lockNextPaidOrder(lock: RowLock, db: Queryable) {
      ORDER BY created_at, id
      LIMIT 1
      ${ROW_LOCK_SQL[lock]}`,
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Puts the units of a cancelled flash-sale order back on sale; returns the sale id, if any. */
+export async function returnFlashSaleUnits(orderId: number, db: Queryable) {
+  const { rows } = await db.query<{ id: number }>(
+    `UPDATE flash_sales f
+     SET remaining = f.remaining + oi.quantity
+     FROM orders o
+     JOIN order_items oi ON oi.order_id = o.id
+     WHERE o.id = $1 AND f.id = o.flash_sale_id AND f.remaining + oi.quantity <= f.quantity
+     RETURNING f.id`,
+    [orderId],
   );
   return rows[0]?.id ?? null;
 }

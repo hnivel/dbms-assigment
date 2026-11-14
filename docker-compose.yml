@@ -61,7 +61,32 @@ services:
       timeout: 3s
       retries: 10
 
+  redis-replica:
+    image: redis:8.10.2
+    command:
+      - redis-server
+      - --replicaof
+      - redis
+      - '6379'
+      - --appendonly
+      - 'yes'
+      - --appendfsync
+      - everysec
+    ports:
+      - '${REDIS_REPLICA_PORT:-6380}:6379'
+    volumes:
+      - redis-replica-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   postgres-data:
   postgres-replica-data:
   redis-data:
+  redis-replica-data:

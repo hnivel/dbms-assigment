@@ -62,3 +62,18 @@ export async function deleteCategory(id: number, db: Queryable = pool) {
   const { rowCount } = await db.query('DELETE FROM categories WHERE id = $1', [id]);
   return rowCount === 1;
 }
+
+export async function findProductIdsInCategory(id: number, db: Queryable = pool) {
+  const { rows } = await db.query<{ id: number }>(
+    'SELECT id FROM products WHERE category_id = $1',
+    [id],
+  );
+  return rows.map((row) => row.id);
+}
+
+export async function hasSubcategories(id: number, db: Queryable = pool) {
+  const { rowCount } = await db.query('SELECT 1 FROM categories WHERE parent_id = $1 LIMIT 1', [
+    id,
+  ]);
+  return rowCount === 1;
+}

@@ -22,6 +22,16 @@ export async function readTopProducts(limit: number): Promise<UnitsSold[]> {
     .filter((entry) => entry.quantity > 0);
 }
 
+/** 1-based position among products with units sold, or null when it has none. */
+export async function readRank(productId: number): Promise<number | null> {
+  const [rank, score] = await redis
+    .multi()
+    .zRevRank(redisKeys.bestsellers, String(productId))
+    .zScore(redisKeys.bestsellers, String(productId))
+    .exec();
+  return rank === null || !(Number(score) > 0) ? null : Number(rank) + 1;
+}
+
 export async function replaceRanking(lines: UnitsSold[]): Promise<void> {
   const transaction = redis.multi().del(redisKeys.bestsellers);
   if (lines.length > 0) {

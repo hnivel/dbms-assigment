@@ -47,6 +47,22 @@ export async function removeLine(userId: number, productId: number): Promise<boo
   return Number(removed) === 1;
 }
 
+// Subtracts what was ordered, so units added while the checkout ran stay in the cart.
+const REMOVE_ORDERED = `
+  for i = 1, #ARGV, 2 do
+    if redis.call('HINCRBY', KEYS[1], ARGV[i], -tonumber(ARGV[i + 1])) <= 0 then
+      redis.call('HDEL', KEYS[1], ARGV[i])
+    end
+  end`;
+
+export async function removeOrderedLines(userId: number, lines: CartQuantities): Promise<void> {
+  const pairs = [...lines].flatMap(([productId, quantity]) => [
+    String(productId),
+    String(quantity),
+  ]);
+  await redis.eval(REMOVE_ORDERED, { keys: [redisKeys.cart(userId)], arguments: pairs });
+}
+
 export async function clearCart(userId: number): Promise<void> {
   await redis.del(redisKeys.cart(userId));
 }

@@ -21,7 +21,7 @@ The shop has the two kinds of load that this assignment compares:
 
 | ID | Priority | Requirement | Actor | DBMS used |
 |---|---|---|---|---|
-| FR0 | [Must] | Register, log in, log out; sessions stored in Redis with a sliding 30-minute expiry | All | Redis (session Hash + TTL), PostgreSQL (users) |
+| FR0 | [Must] | Register, log in, log out; sessions stored in Redis with a sliding 30-minute expiry | All | Redis (session JSON string + TTL), PostgreSQL (users) |
 | FR1 | [Must] | Search and filter products by keyword, category, price range and in-stock only; sort by price, newest or rating; paginated | Guest | PostgreSQL (indexes), Redis (cached first page of popular queries) |
 | FR2 | [Must] | View product detail with average rating, review count and stock status | Guest | PostgreSQL (join + aggregate), Redis cache-aside with LFU eviction |
 | FR3 | [Must] | Manage cart: add item, change quantity, remove item, view cart total; cart expires after 7 days of inactivity | Customer | Redis (Hash per customer + TTL), PostgreSQL (prices and stock check) |
@@ -42,11 +42,11 @@ The shop has the two kinds of load that this assignment compares:
 | Table | Key columns | Notes |
 |---|---|---|
 | `users` | id, email (unique), password_hash, full_name, role (customer/admin), created_at | |
-| `addresses` | id, user_id (FK), line, city, phone, is_default | FR12 |
+| `addresses` | id, user_id (FK), line, city, phone, is_default | FR12; at most one default per user (partial unique index), changes serialised by locking the user row |
 | `categories` | id, name (unique), parent_id (FK, nullable) | One level of nesting |
 | `products` | id, category_id (FK), name, description, price, created_at, is_active | GIN trigram index on name, B-tree on (category_id, price) |
 | `inventory` | product_id (PK, FK), stock, reserved, updated_at | Separate table so stock updates do not bloat `products` (fillfactor 70, see report E6) |
-| `orders` | id, user_id (FK), address_id (FK), status, total, created_at, updated_at | Index on (user_id, created_at), (status, created_at) |
+| `orders` | id, user_id (FK), address_id (FK), shipping_address (jsonb snapshot taken at checkout), flash_sale_id (FK, set for flash-sale orders so a cancellation returns the unit to the sale), status, total, created_at, updated_at | Index on (user_id, created_at), (status, created_at) |
 | `order_items` | order_id (FK), product_id (FK), quantity, unit_price | PK (order_id, product_id) |
 | `payments` | id, order_id (FK, unique), method, amount, status, paid_at | Simulated payment |
 | `reviews` | id, user_id (FK), product_id (FK), rating (CHECK 1..5), body, created_at | UNIQUE (user_id, product_id) |
@@ -60,12 +60,14 @@ Seed data (script, fixed random seed): 20 categories, 10,000 products, 2,000 cus
 
 | Key | Type | TTL | Purpose |
 |---|---|---|---|
-| `session:{sessionId}` | Hash (user_id, role, created_at) | 30 min, sliding | FR0 login sessions |
+| `session:{sessionId}` | String (JSON written by `connect-redis`: cookie, user id and role) | 30 min, sliding | FR0 login sessions |
 | `cart:{userId}` | Hash (product_id to quantity) | 7 days, refreshed on change | FR3 |
 | `cache:product:{id}` | String (JSON) | 5 min | FR2 product detail cache-aside |
-| `cache:search:{hash of query}` | String (JSON) | 60 s | FR1 popular search pages |
+| `cache:product:{id}:generation` | String counter | none | FR2 bumped on every invalidation; a cached copy built for an older generation is ignored |
+| `cache:search:{hash of query}` | String (JSON) | 60 s | FR1 popular search pages; all share `cache:search:generation`, bumped by any product, stock, review or category change |
 | `bestsellers` | Sorted Set (product_id to units sold) | none | FR10 |
 | `rate:checkout:{userId}:{minute}` | String counter | 60 s | FR4 rate limit (5 per minute) |
+| `rate:login:{ip}:{email}` | String counter | 15 min | FR0 at most 5 login attempts per client address and email; cleared by a successful login |
 | `lock:checkout:{userId}` | String flag | 30 s | FR4 one checkout per customer at a time (no double submit) |
 | `flash:{saleId}:stock` | String counter | until sale ends | FR11 Redis variant |
 
@@ -108,22 +110,23 @@ PostgreSQL 18 primary  --->  PostgreSQL 18 replica (read-only product queries)
 Redis 8 (sessions, carts, cache, rankings, rate limits)  --->  Redis replica
 ```
 
-- Libraries: `pg` (node-postgres) with raw SQL (no ORM, so every query type is visible and quotable), `ioredis`, `argon2` for passwords, `zod`, `pino` logging. Frontend: React Router, React Query, TailwindCSS, Recharts for the dashboard and Lab charts.
-- One `docker-compose.yml` starts everything: `web`, `api`, `postgres-primary`, `postgres-replica`, `redis`, `redis-replica`. Seed with `npm run seed`.
-- Repository layout: `app/frontend`, `app/backend`, `app/db` (migrations, seed), `app/docker-compose.yml`. The existing `bench/` stays separate.
+- Libraries: `pg` (node-postgres) with raw SQL (no ORM, so every query type is visible and quotable), `redis` (node-redis), `argon2` for passwords, `zod`, `pino` logging. Frontend: React Router, React Query, TailwindCSS, Recharts for the dashboard and Lab charts.
+- `docker-compose.yml` starts the databases: `postgres`, `postgres-replica`, `redis`, `redis-replica` (`pnpm db:up`). The API and the web app run with `pnpm dev`. Seed with `pnpm db:seed` (`pnpm db:seed full` for the demo volume).
+- Repository layout: `apps/api` (Express API, `migrations/`, `scripts/` with seed and demos), `apps/web` (React SPA), `packages/shared` (zod schemas and types used by both), `docker-compose.yml` at the root.
 
 ### Main API endpoints
 
 | Method and path | FR |
 |---|---|
 | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | FR0 |
+| `PATCH /auth/me`, `GET/POST /addresses`, `PATCH/DELETE /addresses/:id` | FR12 |
 | `GET /products?q=&category=&min=&max=&inStock=&sort=&page=` | FR1 |
 | `GET /products/:id` | FR2 |
 | `GET/POST/PATCH/DELETE /cart/items` | FR3 |
 | `POST /orders` (checkout) | FR4 |
 | `GET /orders`, `GET /orders/:id`, `POST /orders/:id/cancel` | FR5 |
 | `POST /products/:id/reviews`, `PATCH/DELETE /reviews/:id` | FR6 |
-| `POST/PATCH/DELETE /admin/products`, `/admin/categories`, `PATCH /admin/inventory/:productId` | FR7 |
+| `POST/PATCH/DELETE /admin/products`, `/admin/categories`, `PUT /admin/products/:id/stock` | FR7 |
 | `GET /admin/orders`, `PATCH /admin/orders/:id/status` | FR8 |
 | `GET /admin/stats/revenue`, `/admin/stats/top-products`, `/admin/stats/top-customers` | FR9 |
 | `GET /bestsellers` | FR10 |

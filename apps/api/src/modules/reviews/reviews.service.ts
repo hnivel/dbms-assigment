@@ -6,6 +6,7 @@ import type {
   UpdateReviewInput,
 } from '@bk-mart/shared';
 import { forbidden, notFound } from '../../lib/errors.js';
+import { findPurchasableProducts } from '../products/products.repository.js';
 import { invalidateProductCache } from '../products/products.service.js';
 import * as repository from './reviews.repository.js';
 
@@ -22,6 +23,8 @@ export async function create(
   productId: number,
   input: CreateReviewInput,
 ): Promise<Review> {
+  const [product] = await findPurchasableProducts([productId]);
+  if (!product?.isActive) throw notFound('Product not found');
   const id = await repository.insertReviewForDeliveredProduct({ userId, productId, ...input });
   if (id === null) throw forbidden('You can only review products delivered to you');
   await invalidateProductCache(productId);

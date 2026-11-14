@@ -49,3 +49,12 @@ export async function insertUser(
   );
   return toUser(rows[0]!);
 }
+
+export async function updateFullName(id: number, fullName: string, db: Queryable = pool) {
+  const { rows } = await db.query<UserRow>(
+    `UPDATE users SET full_name = $2 WHERE id = $1
+     RETURNING id, email, full_name, role, password_hash`,
+    [id, fullName],
+  );
+  return rows[0] ? toUser(rows[0]) : null;
+}

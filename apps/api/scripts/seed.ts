@@ -9,7 +9,7 @@ import { redis } from '../src/redis/client.js';
 const ADMIN_EMAIL = 'admin@bkmart.local';
 
 const SIZES = {
-  small: { categories: 5, productsPerCategory: 40, customers: 30, reviews: 600, orders: 0 },
+  small: { categories: 5, productsPerCategory: 40, customers: 30, reviews: 300, orders: 600 },
   full: {
     categories: 20,
     productsPerCategory: 500,
@@ -209,34 +209,34 @@ async function seedCustomers(): Promise<{ id: number }[]> {
   return rows;
 }
 
-async function seedReviews(reviewers: { id: number }[], productIds: number[]) {
-  const pairs = new Set<string>();
-  while (pairs.size < size.reviews) {
-    pairs.add(`${pick(reviewers).id}:${pick(productIds)}`);
-  }
-  const userIds: number[] = [];
-  const reviewedProductIds: number[] = [];
-  const ratings: number[] = [];
-  for (const pair of pairs) {
-    const [userId, productId] = pair.split(':').map(Number);
-    userIds.push(userId!);
-    reviewedProductIds.push(productId!);
-    ratings.push(random() < 0.7 ? randomInt(4, 5) : randomInt(1, 3));
-  }
-  await pool.query(
-    `INSERT INTO reviews (user_id, product_id, rating, body)
+/**
+ * Reviews follow the shop rule: only customers who received a product review it. They are drawn
+ * from delivered order lines, in a fixed order so every seed produces the same reviews.
+ */
+async function seedReviews(): Promise<number> {
+  const { rowCount } = await pool.query(
+    `WITH delivered AS (
+         SELECT DISTINCT o.user_id, oi.product_id,
+                ('x' || substr(md5(o.user_id || ':' || oi.product_id), 1, 8))::bit(32)::int AS roll
+         FROM orders o
+         JOIN order_items oi ON oi.order_id = o.id
+         WHERE o.status = 'delivered'
+     ),
+     picked AS (
+         SELECT user_id, product_id,
+                CASE WHEN abs(roll % 10) < 7 THEN 4 + abs(roll % 2) ELSE 1 + abs(roll % 3) END AS rating
+         FROM delivered
+         ORDER BY roll, user_id, product_id
+         LIMIT $1
+     )
+     INSERT INTO reviews (user_id, product_id, rating, body)
      SELECT user_id, product_id, rating, 'Rated ' || rating || ' out of 5.'
-     FROM unnest($1::bigint[], $2::bigint[], $3::smallint[]) AS input(user_id, product_id, rating)
-     ON CONFLICT (user_id, product_id) DO NOTHING`,
-    [userIds, reviewedProductIds, ratings],
+     FROM picked`,
+    [size.reviews],
   );
+  return rowCount ?? 0;
 }
 
-/**
- * Order history generated inside PostgreSQL (seeded random, so every machine gets the same
- * orders). Recent orders are still pending or paid; older ones were shipped and delivered,
- * and about 8% were cancelled. Historical orders do not change today's stock.
- */
 async function seedOrders(count: number) {
   const client = await pool.connect();
   try {
@@ -305,15 +305,15 @@ const { rows } = await pool.query<{ count: number }>('SELECT count(*)::int AS co
 if (rows[0]!.count === 0) {
   const productIds = await seedProducts(categoryIds);
   const customers = await seedCustomers();
-  await seedReviews(customers, productIds);
-  if (size.orders > 0) await seedOrders(size.orders);
+  await seedOrders(size.orders);
+  const reviews = await seedReviews();
 
   await redis.connect();
   const { products: rankedProducts } = await rebuildBestsellers();
   await redis.close();
   console.log(
     `Seeded ${productIds.length} products, ${customers.length} customers, ` +
-      `${size.reviews} reviews and ${size.orders} orders; ${rankedProducts} products ranked`,
+      `${size.orders} orders and ${reviews} reviews; ${rankedProducts} products ranked`,
   );
 } else {
   console.log('Products already present, catalogue seed skipped (docker compose down -v to reset)');

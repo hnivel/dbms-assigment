@@ -3,9 +3,11 @@ export const redisKeys = {
   cart: (userId: number) => `cart:${userId}`,
   productDetail: (productId: number) => `cache:product:${productId}`,
   productSearch: (queryHash: string) => `cache:search:${queryHash}`,
+  productSearchGeneration: 'cache:search:generation',
   bestsellers: 'bestsellers',
   checkoutRate: (userId: number, minute: number) => `rate:checkout:${userId}:${minute}`,
   checkoutLock: (userId: number) => `lock:checkout:${userId}`,
+  loginAttempts: (clientIp: string, email: string) => `rate:login:${clientIp}:${email}`,
   flashSaleStock: (saleId: number) => `flash:${saleId}:stock`,
 };
 
@@ -15,4 +17,5 @@ export const ttlSeconds = {
   productSearch: 60,
   checkoutRate: 60,
   checkoutLock: 30,
+  loginAttempts: 15 * 60,
 };

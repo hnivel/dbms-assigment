@@ -32,5 +32,15 @@ function toAppError(error: unknown): AppError {
     return new AppError(409, 'CONFLICT', 'Resource is referenced by other data');
   if (pgCode === PG_CHECK_VIOLATION) return new AppError(400, 'BAD_REQUEST', 'Constraint violated');
 
+  // body-parser marks malformed JSON (400) and oversized bodies (413) with a client status.
+  const { status, expose } = error as { status?: number; expose?: boolean };
+  if (expose && status !== undefined && status >= 400 && status < 500) {
+    return new AppError(
+      status,
+      status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST',
+      'Invalid request body',
+    );
+  }
+
   return new AppError(500, 'INTERNAL', 'Internal server error');
 }
