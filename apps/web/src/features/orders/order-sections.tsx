@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
+import { AddressText } from '@/features/account/address-text';
 import { ApiError } from '@/lib/api-client';
 import { formatDateTime, formatPrice } from '@/lib/format';
 import { NotFoundPage } from '@/pages/not-found-page';
@@ -157,6 +158,22 @@ export function PaymentCard({ order }: { order: OrderDetail }) {
         Payment
       </h2>
       <PaymentInfo order={order} />
+    </section>
+  );
+}
+
+/** Shows the copy of the address taken at checkout, so later edits to the address book do not change it. */
+export function ShippingCard({ order }: { order: OrderDetail }) {
+  return (
+    <section aria-labelledby="shipping-heading" className={`space-y-3 ${cardClass}`}>
+      <h2 id="shipping-heading" className="text-lg font-semibold">
+        Delivery address
+      </h2>
+      {order.shippingAddress ? (
+        <AddressText address={order.shippingAddress} />
+      ) : (
+        <p className="text-sm text-muted-foreground">This order was placed without an address.</p>
+      )}
     </section>
   );
 }

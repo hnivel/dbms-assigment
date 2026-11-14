@@ -2,7 +2,13 @@ import { Link, useLocation, useParams } from 'react-router';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { useAdminOrder } from './admin-api';
 import { StatusPanel } from './admin-status-actions';
-import { OrderHeader, OrderItemsCard, OrderLoader, PaymentCard } from './order-sections';
+import {
+  OrderHeader,
+  OrderItemsCard,
+  OrderLoader,
+  PaymentCard,
+  ShippingCard,
+} from './order-sections';
 
 export function AdminOrderDetailPage() {
   const params = useParams();
@@ -42,6 +48,7 @@ export function AdminOrderDetailPage() {
             <OrderItemsCard order={data} />
             <div className="space-y-6">
               <StatusPanel order={data} />
+              <ShippingCard order={data} />
               <PaymentCard order={data} />
             </div>
           </div>

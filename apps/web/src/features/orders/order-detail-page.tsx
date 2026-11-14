@@ -4,7 +4,13 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { NotFoundPage } from '@/pages/not-found-page';
 import { useCancelOrder, useOrder } from './api';
-import { OrderHeader, OrderItemsCard, OrderLoader, PaymentCard } from './order-sections';
+import {
+  OrderHeader,
+  OrderItemsCard,
+  OrderLoader,
+  PaymentCard,
+  ShippingCard,
+} from './order-sections';
 
 /** Only pending (cash on delivery) orders can be cancelled by the customer; the API enforces it. */
 function CancelOrderButton({ id }: { id: number }) {
@@ -70,7 +76,10 @@ export function OrderDetailPage() {
 
           <div className="grid gap-6 lg:grid-cols-[1fr_18rem] lg:items-start">
             <OrderItemsCard order={data} showReviewLinks />
-            <PaymentCard order={data} />
+            <div className="space-y-6">
+              <ShippingCard order={data} />
+              <PaymentCard order={data} />
+            </div>
           </div>
         </article>
       )}
