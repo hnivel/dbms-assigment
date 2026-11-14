@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 const TABS = [
   { to: '/admin/orders', label: 'Orders' },
   { to: '/admin/products', label: 'Products' },
+  { to: '/admin/categories', label: 'Categories' },
   { to: '/admin/lab', label: 'Concurrency lab' },
 ];
 
