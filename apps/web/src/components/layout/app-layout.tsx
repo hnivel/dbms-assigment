@@ -103,14 +103,14 @@ export function AppLayout() {
             {user ? (
               <>
                 <CartLink />
-                <span className="text-muted-foreground">
+                <Link to="/profile" className="text-muted-foreground hover:text-primary">
                   Hi, {user.fullName}
                   {user.role === 'admin' && (
                     <span className="ml-2 rounded bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground">
                       admin
                     </span>
                   )}
-                </span>
+                </Link>
                 <Button
                   variant="outline"
                   size="sm"

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LoginInput, PublicUser, RegisterInput } from '@bk-mart/shared';
+import type { LoginInput, PublicUser, RegisterInput, UpdateProfileInput } from '@bk-mart/shared';
 import { api, ApiError } from '@/lib/api-client';
 
 const meKey = ['auth', 'me'] as const;
@@ -33,6 +33,18 @@ export function useRegister() {
   return useMutation({
     mutationFn: (input: RegisterInput) => api.post<PublicUser>('/auth/register', input),
     onSuccess: (user) => queryClient.setQueryData(meKey, user),
+  });
+}
+
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateProfileInput) => api.patch<PublicUser>('/auth/me', input),
+    onSuccess: (user) => {
+      queryClient.setQueryData(meKey, user);
+      // Reviews carry their author's name, and "is this my review" compares it with the user's.
+      void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+    },
   });
 }
 

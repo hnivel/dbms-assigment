@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from '@/components/layout/app-layout';
+import { ProfilePage } from '@/features/account/profile-page';
 import { AdminLayout } from '@/features/admin/admin-layout';
 import { GuestOnly, RequireAuth } from '@/features/auth/require-auth';
 import { LoginPage } from '@/features/auth/login-page';
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
           { path: '/checkout', element: <CheckoutPage /> },
           { path: '/orders', element: <OrdersPage /> },
           { path: '/orders/:id', element: <OrderDetailPage /> },
+          { path: '/profile', element: <ProfilePage /> },
         ],
       },
       {
