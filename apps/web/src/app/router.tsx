@@ -5,6 +5,8 @@ import { GuestOnly, RequireAuth } from '@/features/auth/require-auth';
 import { LoginPage } from '@/features/auth/login-page';
 import { RegisterPage } from '@/features/auth/register-page';
 import { CartPage } from '@/features/cart/cart-page';
+import { AdminNewProductPage, AdminProductPage } from '@/features/catalog/admin-product-page';
+import { AdminProductsPage } from '@/features/catalog/admin-products-page';
 import { HomePage } from '@/features/catalog/home-page';
 import { ProductDetailPage } from '@/features/catalog/product-detail-page';
 import { ProductsPage } from '@/features/catalog/products-page';
@@ -45,6 +47,9 @@ export const router = createBrowserRouter([
               { index: true, element: <Navigate to="/admin/orders" replace /> },
               { path: 'orders', element: <AdminOrdersPage /> },
               { path: 'orders/:id', element: <AdminOrderDetailPage /> },
+              { path: 'products', element: <AdminProductsPage /> },
+              { path: 'products/new', element: <AdminNewProductPage /> },
+              { path: 'products/:id', element: <AdminProductPage /> },
               { path: 'lab', element: <LabPage /> },
             ],
           },

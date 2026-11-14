@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 /** Each admin page adds its tab here as it is built. */
 const TABS = [
   { to: '/admin/orders', label: 'Orders' },
+  { to: '/admin/products', label: 'Products' },
   { to: '/admin/lab', label: 'Concurrency lab' },
 ];
 
