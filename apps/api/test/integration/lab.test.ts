@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../../src/db/pool.js';
+import { prepareProduct } from '../../src/modules/lab/demo-data.js';
 import * as lab from '../../src/modules/lab/lab.service.js';
 import { redis } from '../../src/redis/client.js';
+import { redisKeys } from '../../src/redis/keys.js';
 
 beforeAll(async () => {
   await redis.connect();
@@ -75,5 +77,16 @@ describe('order pickers', () => {
   it('turns away pickers that find the order locked with NOWAIT', async () => {
     const result = await lab.raceOrderPickers({ lock: 'nowait', workers });
     expect(result).toMatchObject({ claimed: 1, busy: workers - 1 });
+  });
+
+  it('adds the units of the orders it places to the best-seller ranking', async () => {
+    const productId = await prepareProduct(1);
+    const rankedUnits = async () =>
+      Number((await redis.zScore(redisKeys.bestsellers, String(productId))) ?? 0);
+    const before = await rankedUnits();
+
+    await lab.raceOrderPickers({ lock: 'skip-locked', workers });
+
+    expect(await rankedUnits()).toBe(before + workers);
   });
 });

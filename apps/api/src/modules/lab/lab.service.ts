@@ -9,10 +9,13 @@ import type {
 import { pool } from '../../db/pool.js';
 import { withTransaction } from '../../db/transaction.js';
 import { AppError } from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
+import { addUnitsSold } from '../bestsellers/bestsellers.store.js';
 import * as flashSales from '../flash-sales/flash-sales.service.js';
 import { deleteFlashSales } from '../flash-sales/flash-sales.repository.js';
 import * as orders from '../orders/orders.repository.js';
 import { claimNextOrderToShip } from '../orders/orders.service.js';
+import { invalidateProductCache } from '../products/products.service.js';
 import { ensureBuyers, prepareProduct } from './demo-data.js';
 
 /** Enough stock that lab sales never run out of free units, even after many runs. */
@@ -135,6 +138,10 @@ async function placePaidOrders(count: number) {
       await orders.setOrderStatus(orderId, 'paid', client);
     }
   });
+  await Promise.all([
+    addUnitsSold([{ productId, quantity: count }]),
+    invalidateProductCache(productId),
+  ]).catch((error: unknown) => logger.warn({ err: error }, 'post-order Redis update failed'));
 }
 
 /** Every warehouse picker asks for the next paid order at the same moment. */
