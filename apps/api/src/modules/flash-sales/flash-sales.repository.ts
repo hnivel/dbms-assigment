@@ -81,14 +81,15 @@ export async function findProductStock(productId: number, db: Queryable = pool) 
  * buyers wait, and each one re-checks `remaining > 0` against the committed value.
  */
 export async function claimUnit(saleId: number, db: Queryable) {
-  const { rows } = await db.query<{ product_id: number; price: number }>(
+  const { rows } = await db.query<{ product_id: number; price: number; remaining: number }>(
     `UPDATE flash_sales SET remaining = remaining - 1
      WHERE id = $1 AND remaining > 0 AND now() BETWEEN starts_at AND ends_at
        AND EXISTS (SELECT 1 FROM products p WHERE p.id = product_id AND p.is_active)
-     RETURNING product_id, price`,
+     RETURNING product_id, price, remaining`,
     [saleId],
   );
-  return rows[0] ? { productId: rows[0].product_id, price: rows[0].price } : null;
+  const row = rows[0];
+  return row ? { productId: row.product_id, price: row.price, remaining: row.remaining } : null;
 }
 
 export async function findRunningSaleCounter(saleId: number, db: Queryable = pool) {

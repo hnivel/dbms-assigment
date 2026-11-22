@@ -135,6 +135,12 @@ The lab (scenario 11) adds the same read-then-write purchase run under other gua
 | `nowait` | `SELECT ... FOR UPDATE NOWAIT`: a locked row raises `55P03` and the buyer is told "busy" | Never oversells, but most buyers are refused although units remain |
 | `redis-watch` | `WATCH` the counter, `GET`, then `MULTI DECR EXEC`; `EXEC` fails when another buyer changed it, and the buyer retries | Exactly 20 sold, many retries (optimistic) |
 
+**Keeping the Redis gate consistent with PostgreSQL.** The Redis counter and `flash_sales.remaining` live in two systems, so no transaction covers both, and two cases make them differ:
+- a purchase in the PostgreSQL mode does not touch the Redis counter, so the counter stays above the real number of units;
+- an API process that stops between the gate's `DECR` and the `COMMIT` leaves the counter one unit short, so the gate refuses a unit that PostgreSQL still has.
+
+After every committed purchase the API therefore copies the `remaining` value returned by `UPDATE ... RETURNING remaining` onto the counter (`SET ... XX KEEPTTL`). The copy is safe even when it overstates the units, for example when two commits write their values in the opposite order: the extra buyers pass the gate, but the conditional `UPDATE` in PostgreSQL refuses them, so the shop never oversells and at most a few more requests reach the database. PostgreSQL remains the system of record; Redis only filters the load. One case stays open: if the interrupted purchase was the last one of the sale, no later commit repairs the counter and the sale sells one unit fewer.
+
 **What we use.**
 - PostgreSQL: row-level locking on `UPDATE`, MVCC (readers are not blocked), a conditional update with `RETURNING`.
 - Redis: single-threaded atomic `DECR` (or a short Lua script), so no two buyers can see the same counter value.

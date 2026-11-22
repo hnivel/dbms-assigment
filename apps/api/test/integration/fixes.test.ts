@@ -318,6 +318,24 @@ describe('orders and flash sales', () => {
     });
   });
 
+  it('brings the Redis counter down when the PostgreSQL mode sells a unit', async () => {
+    const sale = await runningSale(2);
+    await flashSales.buy(sale.id, buyer, 'postgres');
+
+    expect(await redis.get(redisKeys.flashSaleStock(sale.id))).toBe('1');
+  });
+
+  it('gives back a unit the Redis gate took for a purchase that never committed', async () => {
+    const sale = await runningSale(3);
+    await redis.decr(redisKeys.flashSaleStock(sale.id));
+    await flashSales.buy(sale.id, buyer, 'redis');
+    await flashSales.buy(sale.id, buyer, 'redis');
+
+    await expect(flashSales.buy(sale.id, buyer, 'redis')).resolves.toMatchObject({
+      status: 'paid',
+    });
+  });
+
   it('keeps cart units added while a checkout was running', async () => {
     const { rows } = await pool.query<{ id: number }>(
       'SELECT id FROM products WHERE is_active AND id <> $1 ORDER BY id LIMIT 1',

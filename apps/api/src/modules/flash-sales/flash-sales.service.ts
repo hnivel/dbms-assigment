@@ -86,6 +86,7 @@ async function placeFlashOrder(
 interface Purchase {
   orderId: number;
   productId: number;
+  remaining: number;
   retries: number;
 }
 
@@ -95,7 +96,7 @@ const buyAtomically = (saleId: number, userId: number) =>
     const sale = await repository.claimUnit(saleId, client);
     if (!sale) throw soldOut();
     const orderId = await placeFlashOrder(userId, { id: saleId, ...sale }, client);
-    return { orderId, productId: sale.productId, retries: 0 };
+    return { orderId, productId: sale.productId, remaining: sale.remaining, retries: 0 };
   });
 
 /** Reads the counter, decides in the application, then writes an absolute value back. */
@@ -114,7 +115,7 @@ async function readThenWrite(
     { id: saleId, productId: sale.product_id, price: sale.price },
     client,
   );
-  return { orderId, productId: sale.product_id };
+  return { orderId, productId: sale.product_id, remaining: sale.remaining - 1 };
 }
 
 /** Read Committed lets every buyer read the same count and overwrite each other: oversells. */
@@ -152,6 +153,16 @@ const RETURN_UNIT = `
   return redis.call('INCR', KEYS[1])`;
 
 const returnUnit = (key: string) => redis.eval(RETURN_UNIT, { keys: [key] });
+
+/**
+ * Copies the committed count onto the Redis gate, which repairs a unit the gate took for a
+ * purchase that never committed. PostgreSQL still refuses any unit the copy overstates.
+ */
+const syncGate = (saleId: number, remaining: number) =>
+  redis.set(redisKeys.flashSaleStock(saleId), remaining, {
+    condition: 'XX',
+    expiration: 'KEEPTTL',
+  });
 
 /** After a cancelled flash-sale order commits, its unit goes back to the Redis gate too. */
 export const returnUnitToGate = (saleId: number) => returnUnit(redisKeys.flashSaleStock(saleId));
@@ -244,6 +255,7 @@ export async function purchase(
   await Promise.all([
     addUnitsSold([{ productId: result.productId, quantity: 1 }]),
     invalidateProductCache(result.productId),
+    syncGate(saleId, result.remaining),
   ]).catch((error: unknown) => logger.warn({ err: error }, 'post-flash-sale Redis update failed'));
   return result;
 }
