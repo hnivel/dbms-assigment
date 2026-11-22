@@ -27,88 +27,88 @@ Notes:
 
 ## Preliminary results
 
-One run of every script on 22 November 2026, on the development laptop with the seed data (`DEMO_NO_PAUSE=1`). Times below 100 µs vary between runs; compare the order of magnitude, not the exact value.
+One run of every script on 22 November 2026, on the development laptop, after resetting the databases to the seed data (`docker compose down -v`, `pnpm db:up`, `pnpm db:migrate`, `pnpm db:seed`), with `DEMO_NO_PAUSE=1`. Times below 100 µs and memory deltas vary between runs; compare the order of magnitude, not the exact value.
 
 ### 01 Data Storage & Management
 
-| Test | PostgreSQL                                                      | Redis                                                    | Conclusion                                                      |
-| ---- | --------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------- |
-| E1   | 10,000 sessions: 1,184 kB (table + primary key)                 | 1,669 kB; one Hash is a 139-byte `listpack`              | PostgreSQL stores the same sessions in less space               |
-| E2   | 3,369 µs per update and commit                                  | 2.27 µs per `HSET`                                       | A durable commit waits for the WAL flush; Redis stays in memory |
-| E3   | `synchronous_commit = off`: 12 µs per commit                    | `everysec` 47,619 SET/s; `always` 270 SET/s              | Durability costs one disk flush per write in both systems       |
-| E4   | Product-detail query 0.187 ms                                   | `GET` of the cached JSON 6 µs; policy `allkeys-lfu`      | The cache answers about 30 times faster                         |
-| E5   | Rank of a product by aggregation 3.088 ms                       | `ZREVRANK` 5 µs, same rank (3); 6th checkout refused     | The Sorted Set holds the rank; `INCR` + `EXPIRE NX` limits rate |
-| E6   | Full-table update: 10,181 dead rows, 0 after `VACUUM`           | Key with a 3 s TTL gone after 4 s, no cleanup job        | MVCC needs VACUUM; Redis expiry is built in                     |
+| Test | PostgreSQL | Redis | Conclusion |
+| ---- | ---------- | ----- | ---------- |
+| E1 | 10,000 sessions: 1,184 kB (table + primary key) | 2,611 kB; one Hash is a 139-byte `listpack` | PostgreSQL stores the same sessions in less space |
+| E2 | 3,274 µs per update and commit | 1.59 µs per `HSET` | A durable commit waits for the WAL flush; Redis stays in memory |
+| E3 | `synchronous_commit = off`: 9 µs per commit | `everysec` 43,478 SET/s; `always` 258 SET/s | Durability costs one disk flush per write in both systems |
+| E4 | Product-detail query 0.141 ms | `GET` of the cached JSON 4 µs; policy `allkeys-lfu` | The cache answers about 35 times faster |
+| E5 | Rank of the top product by aggregation 0.868 ms | `ZREVRANK` 4 µs, same rank (1); 6th checkout in a minute refused | The Sorted Set holds the rank; `INCR` + `EXPIRE NX` limits the rate |
+| E6 | Full-table update: 10,181 dead rows, 0 after `VACUUM` | Key with a 3 s TTL gone after 4 s, no cleanup job | MVCC needs VACUUM; Redis expiry is built in |
 
 ### 02 Indexing (scratch tables of 300,000 products and 500,000 orders)
 
-| Test | Without index                    | With index                                                                          |
-| ---- | -------------------------------- | ----------------------------------------------------------------------------------- |
-| E1   | Parallel seq scan 11.853 ms      | Hash index 0.074 ms; B-tree 0.075 ms                                                |
-| E2   | Seq scan + sort 17.545 ms        | B-tree `(category_id, price)` 0.125 ms, no Sort node                               |
-| E3   | Seq scan + sort 14.490 ms        | B-tree `(customer_id)` 0.257 ms with a sort; `(customer_id, created_at DESC)` 0.113 ms |
-| E4   | `ILIKE '%wireless headphones%'` 85.404 ms | Trigram GIN 37.594 ms; full-text GIN 9.408 ms; rare token with trigram GIN 0.357 ms |
-| E5   | Top 10 by sales 25.953 ms        | B-tree `(sales_count DESC)` 0.078 ms; Redis `ZRANGE ... REV` 8 µs                  |
-| E6   | Insert 50,000 rows: 63 ms        | With 5 indexes: 1,090 ms; indexes take 47 MB for a 23 MB table                      |
+| Test | Without index | With index |
+| ---- | ------------- | ---------- |
+| E1 | Parallel seq scan 15.213 ms | Hash index 0.084 ms; B-tree 0.083 ms |
+| E2 | Seq scan + sort 18.438 ms | B-tree `(category_id, price)` 0.148 ms, no Sort node |
+| E3 | Seq scan + sort 15.444 ms | B-tree `(customer_id)` 0.326 ms with a sort; `(customer_id, created_at DESC)` 0.115 ms |
+| E4 | `ILIKE '%wireless headphones%'` 74.525 ms | Trigram GIN 41.422 ms; full-text GIN 11.476 ms; rare token with trigram GIN 0.279 ms |
+| E5 | Top 10 by sales 25.418 ms | B-tree `(sales_count DESC)` 0.079 ms; Redis `ZRANGE ... REV` 8 µs |
+| E6 | Insert 50,000 rows: 164 ms | With 5 indexes: 1,445 ms; indexes take 47 MB for a 23 MB table |
 
-The gain of an index grows with its selectivity: a common search phrase gains 2 to 9 times, a rare token about 240 times.
+The gain of an index grows with its selectivity: a common search phrase gains 2 to 6 times, a rare token about 270 times.
 
-### 03 Query Processing
+### 03 Query Processing (seed data: 200 products)
 
-| Query | PostgreSQL                                                        | Redis                                       | Conclusion                                              |
-| ----- | ----------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------- |
-| Q1    | Index scan on the primary key 0.051 ms                            | `HGETALL` 6 µs                              | Both answer a key lookup at once                        |
-| Q2    | Bitmap index scan on `(category_id, price)` + sort 0.112 ms       | Query Engine `FT.SEARCH` 264 µs, 14 matches | PostgreSQL is faster for filtered queries               |
-| Q3    | Live aggregation 3.063 ms                                         | `ZRANGE bestsellers 0 9 REV` 7 µs           | Redis wins because the ranking is precomputed           |
-| Q4    | Three-table nested-loop join 0.220 ms                             | No joins: one read per order and product    | PostgreSQL answers in one statement                     |
-| Q5    | Four-table join with aggregation 5.932 ms                         | Requires data rolled up in advance          | Aggregation belongs to PostgreSQL                       |
-| Q6    | Recomputed 6.007 ms; materialized view 0.026 ms                   | Precomputed Hash 7 µs                       | Precomputation makes both systems fast                  |
-| Q7    | `NOT EXISTS` 0.428 ms, `NOT IN` 1.002 ms, `LEFT JOIN` 0.264 ms    | Not applicable                              | `NOT IN` keeps a SubPlan; the others become Anti Joins  |
-| Reuse | Sixth execution of a prepared statement: 1 generic plan, 5 custom | Not applicable                              | The generic plan (`$1`) is no longer planned per call   |
+| Query | PostgreSQL | Redis | Conclusion |
+| ----- | ---------- | ----- | ---------- |
+| Q1 | Index scan on the primary key 0.083 ms | `HGETALL` 7 µs | Both answer a key lookup at once |
+| Q2 | Seq scan + sort 0.068 ms (200 rows are cheaper to read than the index) | Query Engine `FT.SEARCH` 355 µs, 14 matches | PostgreSQL is faster for filtered queries |
+| Q3 | Live aggregation 0.680 ms | `ZRANGE bestsellers 0 9 REV` 4 µs | Redis wins because the ranking is precomputed |
+| Q4 | Nested loops over three index scans 0.142 ms | No joins: one read per order and product | PostgreSQL answers in one statement |
+| Q5 | Four-table join with aggregation 1.281 ms | Requires data rolled up in advance | Aggregation belongs to PostgreSQL |
+| Q6 | Recomputed 1.220 ms; materialized view 0.023 ms | Precomputed Hash 6 µs | Precomputation makes both systems fast |
+| Q7 | `NOT EXISTS` 0.227 ms, `NOT IN` 0.254 ms, `LEFT JOIN` 0.403 ms | Not applicable | `NOT IN` keeps a hashed SubPlan, the others become Anti Joins; on 200 products the times are close |
+| Reuse | Sixth execution of a prepared statement: 1 generic plan, 5 custom | Not applicable | The generic plan (`$1`) is no longer planned per call |
 
 ### 04 Transaction
 
-| Test | Result                                                                                                                                  |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| T1   | PostgreSQL: the CHECK violation turns `COMMIT` into `ROLLBACK`; 0 orders, stock unchanged (5 and 1)                                     |
-| T1   | PostgreSQL with a savepoint: the order keeps product 1 only; stock 3 and 1                                                              |
-| T1   | Redis `MULTI`/`EXEC`: `WRONGTYPE` reported, the other commands applied, stock 2 becomes -1; a queuing error gives `EXECABORT`, nothing applied |
-| T2   | Dirty read at Read Uncommitted: A reads 10 then 10 (never 99)                                                                           |
-| T2   | Non-repeatable read: Read Committed 10 then 12; Repeatable Read and Serializable 10 then 10                                             |
-| T2   | Redis `WATCH`: the key changed before `EXEC`, so `EXEC` returned nil and nothing was applied                                            |
-| T3   | Acknowledged writes lost after `SIGKILL`: PostgreSQL `on` 0 of 994; `off` 2,386 of 80,491; Redis `everysec` 0 of 103,386; no persistence 117,771 of 117,771 |
+| Test | Result |
+| ---- | ------ |
+| T1 | PostgreSQL: the CHECK violation turns `COMMIT` into `ROLLBACK`; 0 orders, stock unchanged (5 and 1) |
+| T1 | PostgreSQL with a savepoint: the order keeps product 1 only; stock 3 and 1 |
+| T1 | Redis `MULTI`/`EXEC`: `WRONGTYPE` reported, the other commands applied, stock 2 becomes -1; a queuing error gives `EXECABORT`, nothing applied |
+| T2 | Dirty read at Read Uncommitted: A reads 10 then 10 (never 99) |
+| T2 | Non-repeatable read: Read Committed 10 then 12; Repeatable Read and Serializable 10 then 10 |
+| T2 | Redis `WATCH`: the key changed before `EXEC`, so `EXEC` returned nil and nothing was applied |
+| T3 | Acknowledged writes lost after `SIGKILL`: PostgreSQL `on` 0 of 1,049; `off` 937 of 71,358; Redis `everysec` 0 of 92,996; no persistence 111,709 of 111,709 |
 
 ### 05 Concurrency Control
 
 C1, 100 buyers for 20 units, each reading the stock, working 5 ms and writing it back:
 
-| Mode                               | Sold | Oversold | Retries |
-| ---------------------------------- | ---- | -------- | ------- |
-| PostgreSQL read-then-write (RC)    | 100  | 80       | 0       |
-| PostgreSQL conditional `UPDATE`    | 20   | 0        | 0       |
-| PostgreSQL `SELECT ... FOR UPDATE` | 20   | 0        | 0       |
-| PostgreSQL Serializable + retry    | 20   | 0        | 89      |
-| Redis `GET`, then `SET`            | 100  | 80       | 0       |
-| Redis Lua script                   | 20   | 0        | 0       |
+| Mode | Sold | Oversold | Retries |
+| ---- | ---- | -------- | ------- |
+| PostgreSQL read-then-write (RC) | 100 | 80 | 0 |
+| PostgreSQL conditional `UPDATE` | 20 | 0 | 0 |
+| PostgreSQL `SELECT ... FOR UPDATE` | 20 | 0 | 0 |
+| PostgreSQL Serializable + retry | 20 | 0 | 86 |
+| Redis `GET`, then `SET` | 100 | 80 | 0 |
+| Redis Lua script | 20 | 0 | 0 |
 
-| Test | Result                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------ |
-| C2   | Read Committed: 5 sales, 200 units on sale for a stock of 100 (write skew)                                   |
-| C2   | Serializable: 4 administrators aborted with a serialization failure; 1 sale, 40 units                        |
-| C2   | Redis Lua script: 2 sales created, 3 refused; 80 units                                                       |
-| C3   | Opposite lock order: one checkout fails with `deadlock detected` after 1 s and rolls back; stock 9 and 9      |
-| C3   | Lock order by `product_id`: both checkouts commit; stock 8 and 8                                             |
+| Test | Result |
+| ---- | ------ |
+| C2 | Read Committed: 5 sales, 200 units on sale for a stock of 100 (write skew) |
+| C2 | Serializable: 4 administrators aborted with a serialization failure; 1 sale, 40 units |
+| C2 | Redis Lua script: 2 sales created, 3 refused; 80 units |
+| C3 | Opposite lock order: one checkout fails with `deadlock detected` after 1 s and rolls back; stock 9 and 9 |
+| C3 | Lock order by `product_id`: both checkouts commit; stock 8 and 8 |
 
 ### 06 Scalability
 
-| Test  | Result |
-| ----- | ------ |
-| S1    | Replay paused on the standby: the primary returns price 12, the standby still returns 10; after resume the standby returns 12 |
-| S1    | pgbench (4 clients, 10 s): asynchronous 452 TPS with the standby 4.6 to 9.5 ms behind; synchronous 410 TPS (about 10% lower) with 0.1 to 3.5 ms |
-| S1    | Throwaway pair: after the primary is killed the standby stays read-only (`cannot execute INSERT`); after `pg_promote()` it accepts the insert |
+| Test | Result |
+| ---- | ------ |
+| S1 | Replay paused on the standby: the primary returns price 12, the standby still returns 10; after resume the standby returns 12 |
+| S1 | pgbench (4 clients, 10 s): asynchronous 460 TPS with the standby 4.7 to 8.7 ms behind; synchronous 401 TPS (about 13% lower) |
+| S1 | Throwaway pair: after the primary is killed the standby stays read-only (`cannot execute INSERT`); after `pg_promote()` it accepts the insert |
 | Redis | Link to the master cut, master sets price 12: the replica (`master_link_status:down`) still returns 10; with `replica-serve-stale-data no` it answers `MASTERDOWN`; after reconnecting it returns 12 |
-| S2    | Six nodes, three masters with slot ranges 0-5460, 5461-10922, 10923-16383; `cart:1`, `cart:2`, `cart:3` fall in slots 1420, 13807 and 9678 |
-| S2    | `MSET cart:1 a cart:2 b`: `CROSSSLOT`; `MSET {user:42}:cart a {user:42}:session b`: OK, both in slot 15880 |
-| S2    | Master of slot 15880 killed: its replica serves the slot after 7.5 s (`cluster-node-timeout` 5 s), and the write succeeds |
+| S2 | Six nodes, three masters with slot ranges 0-5460, 5461-10922, 10923-16383; `cart:1`, `cart:2`, `cart:3` fall in slots 1420, 13807 and 9678 |
+| S2 | `MSET cart:1 a cart:2 b`: `CROSSSLOT`; `MSET {user:42}:cart a {user:42}:session b`: OK, both in slot 15880 |
+| S2 | Master of slot 15880 killed: its replica serves the slot after 7.9 s (`cluster-node-timeout` 5 s), and the write succeeds |
 
-The PostgreSQL steps use the shop's primary and standby; the failover and every Redis step use throwaway containers (`bkmart-demo-scale-*`). The synchronous throughput varies between runs (another run measured 455 against 279 TPS); the loss is always present.
+The PostgreSQL steps of 06 use the shop's primary and standby; the failover and every Redis step use throwaway containers (`bkmart-demo-scale-*`). The synchronous throughput varies between runs (earlier runs measured 10% to 39% lower); the loss is always present.

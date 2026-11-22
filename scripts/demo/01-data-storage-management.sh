@@ -72,7 +72,9 @@ note "LFU keeps the most visited product pages when memory is full."
 pause
 
 step "E5. Rank of one product, and checkout rate limiting with INCR + EXPIRE NX"
-member=$(redis ZRANGE bestsellers 2 2 REV)
+# A product whose units sold no other product shares, so both systems agree on its rank.
+member=$(redis ZRANGE bestsellers 0 29 REV WITHSCORES | paste - - |
+  awk '{count[$2]++; id[NR] = $1; units[NR] = $2} END {for (i = 1; i <= NR; i++) if (count[units[i]] == 1) {print id[i]; exit}}')
 query="SELECT count(*) + 1 AS rank FROM (SELECT oi.product_id FROM order_items oi JOIN orders o ON o.id = oi.order_id
 WHERE o.status <> 'cancelled' GROUP BY oi.product_id
 HAVING sum(oi.quantity) > (SELECT sum(oi2.quantity) FROM order_items oi2 JOIN orders o2 ON o2.id = oi2.order_id

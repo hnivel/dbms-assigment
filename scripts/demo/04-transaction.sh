@@ -59,8 +59,10 @@ pause
 
 step "T1. Redis MULTI/EXEC: a command that fails at run time does not undo the others"
 redis MSET demo:tx:stock:1 5 demo:tx:stock:2 1 demo:tx:customer:7 "Nguyen Van A" > /dev/null
-printf '%s\n' MULTI "DECRBY demo:tx:stock:1 2" "RPUSH demo:tx:order:1 product-1x2 product-2x2" \
-  "HINCRBY demo:tx:customer:7 orders 1" "DECRBY demo:tx:stock:2 2" EXEC | tee /dev/stderr | redis 2>&1 | sed 's/^/    reply: /'
+commands=(MULTI "DECRBY demo:tx:stock:1 2" "RPUSH demo:tx:order:1 product-1x2 product-2x2"
+  "HINCRBY demo:tx:customer:7 orders 1" "DECRBY demo:tx:stock:2 2" EXEC)
+printf '    > %s\n' "${commands[@]}"
+printf '%s\n' "${commands[@]}" | redis 2>&1 | sed 's/^/    reply: /'
 echo "stock 1 = $(redis GET demo:tx:stock:1), stock 2 = $(redis GET demo:tx:stock:2), order items = $(redis LLEN demo:tx:order:1)"
 note "The WRONGTYPE error is reported, the other three commands stay applied, and Redis has no CHECK: stock 2 is negative."
 echo
