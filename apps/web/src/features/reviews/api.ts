@@ -23,7 +23,7 @@ function useRefreshAfterReviewChange(productId: number) {
       queryClient.invalidateQueries({ queryKey: ['reviews', productId] }),
       queryClient.invalidateQueries({ queryKey: ['product', productId] }),
       queryClient.invalidateQueries({ queryKey: ['products'] }),
-    ]); 
+    ]);
 }
 
 export function useCreateReview(productId: number) {
