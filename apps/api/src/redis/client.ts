@@ -6,6 +6,7 @@ import { logger } from '../lib/logger.js';
 // to PostgreSQL instead of waiting for the reconnect.
 export const redis = createClient({
   socket: { host: env.REDIS_HOST, port: env.REDIS_PORT },
+  database: env.REDIS_DB,
   disableOfflineQueue: true,
 });
 

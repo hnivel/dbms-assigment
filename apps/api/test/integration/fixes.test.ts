@@ -350,3 +350,13 @@ describe('orders and flash sales', () => {
     await cartStore.clearCart(customer);
   });
 });
+
+describe('test isolation', () => {
+  it('runs against a dedicated PostgreSQL database and Redis database, never the shop data', async () => {
+    const { rows } = await pool.query<{ name: string }>('SELECT current_database() AS name');
+    const client = await redis.sendCommand<string>(['CLIENT', 'INFO']);
+
+    expect(rows[0]!.name).toMatch(/_test$/);
+    expect(client).toMatch(/ db=1 /);
+  });
+});
