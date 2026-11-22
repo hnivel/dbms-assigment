@@ -15,7 +15,7 @@ DEMO_NO_PAUSE=1 bash scripts/demo/02-indexing.sh   # run without pausing
 | `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | Q1 to Q7 in both systems (Redis Query Engine for Q2), plans of joins, aggregates and subqueries, materialized view against a precomputed Redis Hash, plan reuse                                                                                                                            |
 | `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`; T3 acknowledged writes lost after `SIGKILL`                                                                                                                                           |
 | `05-concurrency-control.sh`     | Concurrency Control (3.5, 5.6)       | C1 flash-sale race in every purchase mode of the Concurrency Lab; C2 write skew under Read Committed, Serializable and a Lua script; C3 deadlock and locking in `product_id` order                                                                                                       |
-| `06-scalability.sh`             | Scalability (3.6, 5.7)               | S1 streaming replication state, read-only standby and async against sync throughput; Redis master-replica replication                                                                                                                                                                      |
+| `06-scalability.sh` | Scalability (3.6, 5.7) | S1 a stale read on the standby while replay is paused, standby lag under write load with async against sync replication, manual failover with `pg_promote()`; a Redis replica serving old data when its link is down (`replica-serve-stale-data`); S2 Redis Cluster slots, `MOVED`, `CROSSSLOT`, hash tags and automatic failover |
 
 Notes:
 
@@ -103,11 +103,14 @@ C1, 100 buyers for 20 units:
 
 ### 06 Scalability
 
-| Test     | Result                                                                                               |
-| -------- | ---------------------------------------------------------------------------------------------------- |
-| S1       | One standby `streaming`, in recovery mode; a row inserted on the primary is read on the standby      |
-| S1       | `INSERT` on the standby: `cannot execute INSERT in a read-only transaction`                          |
-| S1       | pgbench (4 clients, 10 s): asynchronous 445 TPS, synchronous 401 TPS (about 10% lower); replay lag below 6 ms |
-| Redis    | Replica `master_link_status:up` at the master's offset; the write is read on the replica; `SET` on it returns `READONLY` |
+| Test  | Result |
+| ----- | ------ |
+| S1    | Replay paused on the standby: the primary returns price 12, the standby still returns 10; after resume the standby returns 12 |
+| S1    | pgbench (4 clients, 10 s): asynchronous 452 TPS with the standby 4.6 to 9.5 ms behind; synchronous 410 TPS (about 10% lower) with 0.1 to 3.5 ms |
+| S1    | Throwaway pair: after the primary is killed the standby stays read-only (`cannot execute INSERT`); after `pg_promote()` it accepts the insert |
+| Redis | Link to the master cut, master sets price 12: the replica (`master_link_status:down`) still returns 10; with `replica-serve-stale-data no` it answers `MASTERDOWN`; after reconnecting it returns 12 |
+| S2    | Six nodes, three masters with slot ranges 0-5460, 5461-10922, 10923-16383; `cart:1`, `cart:2`, `cart:3` fall in slots 1420, 13807 and 9678 |
+| S2    | `MSET cart:1 a cart:2 b`: `CROSSSLOT`; `MSET {user:42}:cart a {user:42}:session b`: OK, both in slot 15880 |
+| S2    | Master of slot 15880 killed: its replica serves the slot after 7.5 s (`cluster-node-timeout` 5 s), and the write succeeds |
 
-The synchronous throughput varies between runs (another run measured 455 against 279 TPS); the loss is always present.
+The PostgreSQL steps use the shop's primary and standby; the failover and every Redis step use throwaway containers (`bkmart-demo-scale-*`). The synchronous throughput varies between runs (another run measured 455 against 279 TPS); the loss is always present.
