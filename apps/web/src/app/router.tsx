@@ -49,7 +49,7 @@ export const router = createBrowserRouter([
             path: '/admin',
             element: <AdminLayout />,
             children: [
-              { index: true, element: <Navigate to="/admin/orders" replace /> },
+              { index: true, element: <Navigate to="/admin/dashboard" replace /> },
               { path: 'orders', element: <AdminOrdersPage /> },
               { path: 'orders/:id', element: <AdminOrderDetailPage /> },
               { path: 'products', element: <AdminProductsPage /> },

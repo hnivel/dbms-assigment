@@ -1,9 +1,7 @@
 import { statsRangeQuerySchema, type CategoryRevenue, type DailyRevenue } from '@bk-mart/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
 import { useId, useMemo, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,7 +9,6 @@ import { formatDate, formatPrice } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
   TOP_LIMIT,
-  useRebuildBestSellers,
   useRevenueStats,
   useTopCustomers,
   useTopProducts,
@@ -136,31 +133,6 @@ function RankingTable({ head, children }: { head: ReactNode; children: ReactNode
         <tbody className="divide-y">{children}</tbody>
       </table>
     </div>
-  );
-}
-
-function RebuildRanking() {
-  const rebuild = useRebuildBestSellers();
-  return (
-    <Panel
-      title="Best-seller ranking"
-      description="The ranking on the home page lives in Redis and follows every order. If it ever drifts, rebuild it from the orders in PostgreSQL."
-    >
-      <Button
-        variant="outline"
-        disabled={rebuild.isPending}
-        onClick={() =>
-          rebuild.mutate(undefined, {
-            onSuccess: ({ products }) =>
-              toast.success(`Ranking rebuilt: ${numberFormat.format(products)} products sold`),
-            onError: (error) => toast.error(error.message),
-          })
-        }
-      >
-        <RefreshCw aria-hidden className={cn(rebuild.isPending && 'animate-spin')} />
-        {rebuild.isPending ? 'Rebuilding...' : 'Rebuild ranking'}
-      </Button>
-    </Panel>
   );
 }
 
@@ -396,8 +368,6 @@ export function AdminDashboardPage() {
           </Panel>
         </>
       )}
-
-      <RebuildRanking />
     </section>
   );
 }
