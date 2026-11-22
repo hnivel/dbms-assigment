@@ -1,27 +1,67 @@
 #!/usr/bin/env bash
 # Demo 05: Concurrency Control (report Section 3.5, experiments C1 to C3 of Section 5.6).
-#   C1 lost update: 100 buyers race for 20 flash-sale units in each purchase mode of the Concurrency Lab
-#      (runs the shop's own code through `pnpm --filter @bk-mart/api demo:flash-sale`)
+#   C1 lost update: 100 buyers race for 20 flash-sale units with read-then-write, a conditional UPDATE,
+#      FOR UPDATE, Serializable with retries, Redis GET then SET, and a Redis Lua script
 #   C2 write skew: 5 administrators each put 40 of 100 units on sale; at most two sales are valid
 #   C3 deadlock: two checkouts lock two products in opposite order, then in product_id order
-# C2 and C3 use the scratch tables demo_cc_* and Redis keys demo:*, removed at the end.
+# All steps use the scratch tables demo_cc_* and Redis keys demo:*, removed at the end.
 source "$(dirname "$0")/lib.sh"
 cleanup() {
   redis_drop_demo_keys
-  pg -c "DROP TABLE IF EXISTS demo_cc_sales, demo_cc_products;"
+  pg -c "DROP TABLE IF EXISTS demo_cc_sales, demo_cc_products, demo_cc_orders;"
 }
 trap cleanup EXIT
 
 title "05 Concurrency Control"
-pg -c "SET client_min_messages = warning; DROP TABLE IF EXISTS demo_cc_sales, demo_cc_products;
+pg -c "SET client_min_messages = warning; DROP TABLE IF EXISTS demo_cc_sales, demo_cc_products, demo_cc_orders;
 CREATE TABLE demo_cc_products (id int PRIMARY KEY, stock int NOT NULL CHECK (stock >= 0));
+CREATE TABLE demo_cc_orders (id serial PRIMARY KEY);
 CREATE TABLE demo_cc_sales (id serial PRIMARY KEY, product_id int NOT NULL, quantity int NOT NULL);"
 
 step "C1. Lost update: 100 buyers press Buy at the same moment for 20 flash-sale units"
-note "naive = read the stock, then write it back (Read Committed); the other modes protect the read-decide-write step."
-pnpm --silent --filter @bk-mart/api demo:flash-sale 100 20
-note "naive oversells; one conditional UPDATE (postgres), row locks (for-update), retries (repeatable-read," \
-  "serializable, redis-watch) and the Redis Lua gate (redis) sell exactly 20; nowait refuses instead of waiting."
+# One docker exec starts the 100 buyers inside the container, so they really run at the same time.
+# A buyer whose transaction fails (serialization failure) tries again, at most 50 times.
+postgres_race() {
+  local mode=$1 sql=$2 result
+  pg -c "TRUNCATE demo_cc_orders; DELETE FROM demo_cc_products; INSERT INTO demo_cc_products VALUES (1, 20);"
+  result=$(docker compose exec -T -e SQL="$sql" postgres sh -c '
+    for buyer in $(seq 1 100); do
+      ( retries=0
+        until echo "$SQL" | psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -q -v ON_ERROR_STOP=1 > /dev/null 2>&1; do
+          retries=$((retries + 1)); [ $retries -ge 50 ] && break
+        done
+        echo $retries ) &
+    done
+    wait' | awk '{sum += $1} END {print sum + 0}')
+  report_race "$mode" "$(pg_value "SELECT count(*) FROM demo_cc_orders")" "$result"
+}
+redis_race() {
+  local mode=$1 buyer=$2
+  redis MSET demo:cc:stock 20 demo:cc:sold 0 > /dev/null
+  docker compose exec -T -e BUYER="$buyer" redis sh -c 'for buyer in $(seq 1 100); do sh -c "$BUYER" & done; wait'
+  report_race "$mode" "$(redis GET demo:cc:sold)" 0
+}
+report_race() {
+  local sold=$2
+  printf '    %-34s sold %3d  oversold %3d  retries %3d\n' "$1" "$sold" $(( sold > 20 ? sold - 20 : 0 )) "$3"
+}
+read_then_write="SELECT stock AS s FROM demo_cc_products WHERE id = 1 \gset
+SELECT pg_sleep(0.005) \gset
+UPDATE demo_cc_products SET stock = :s - 1 WHERE id = 1 AND :s > 0;
+INSERT INTO demo_cc_orders SELECT WHERE :s > 0;
+COMMIT;"
+note "Each buyer reads the stock, works 5 ms, then writes the new stock and an order."
+postgres_race "PostgreSQL read-then-write (RC)" "BEGIN; $read_then_write"
+postgres_race "PostgreSQL conditional UPDATE" "WITH sold AS (UPDATE demo_cc_products SET stock = stock - 1 WHERE id = 1 AND stock > 0 RETURNING 1)
+INSERT INTO demo_cc_orders SELECT FROM sold;"
+postgres_race "PostgreSQL SELECT ... FOR UPDATE" "BEGIN; ${read_then_write/\\gset/FOR UPDATE \\gset}"
+postgres_race "PostgreSQL Serializable + retry" "BEGIN ISOLATION LEVEL SERIALIZABLE; $read_then_write"
+redis_race "Redis GET, then SET" 's=$(redis-cli GET demo:cc:stock); sleep 0.005
+  if [ "$s" -gt 0 ]; then redis-cli SET demo:cc:stock $((s - 1)) > /dev/null; redis-cli INCR demo:cc:sold > /dev/null; fi'
+redis_race "Redis Lua script" "redis-cli EVAL \"if tonumber(redis.call('GET', KEYS[1])) > 0 then redis.call('DECR', KEYS[1])
+  redis.call('INCR', KEYS[2]) end\" 2 demo:cc:stock demo:cc:sold > /dev/null"
+note "Read-then-write oversells in both systems: buyers decide on a stock value that is already out of date." \
+  "One atomic step (conditional UPDATE, Lua script), a row lock or a retried Serializable transaction sells exactly 20."
 pause
 
 step "C2. Write skew: 5 administrators each put 40 of the 100 units on sale at the same time"

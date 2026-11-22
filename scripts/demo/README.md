@@ -14,7 +14,7 @@ DEMO_NO_PAUSE=1 bash scripts/demo/02-indexing.sh   # run without pausing
 | `02-indexing.sh`                | Indexing (3.2, 5.3)                  | E1 point lookup (no index, hash, B-tree); E2 composite index removes the sort; E3 order history; E4 search with `ILIKE`, trigram GIN and full-text GIN; E5 top 10 by sales and the Redis Sorted Set; E6 write and space cost of indexes                                                  |
 | `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | Q1 to Q7 in both systems (Redis Query Engine for Q2), plans of joins, aggregates and subqueries, materialized view against a precomputed Redis Hash, plan reuse                                                                                                                            |
 | `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`; T3 acknowledged writes lost after `SIGKILL`                                                                                                                                           |
-| `05-concurrency-control.sh`     | Concurrency Control (3.5, 5.6)       | C1 flash-sale race in every purchase mode of the Concurrency Lab; C2 write skew under Read Committed, Serializable and a Lua script; C3 deadlock and locking in `product_id` order                                                                                                       |
+| `05-concurrency-control.sh` | Concurrency Control (3.5, 5.6) | C1 100 buyers for 20 units with read-then-write, conditional `UPDATE`, `FOR UPDATE`, Serializable with retries, Redis `GET`/`SET` and a Lua script; C2 write skew under Read Committed, Serializable and a Lua script; C3 deadlock and locking in `product_id` order |
 | `06-scalability.sh` | Scalability (3.6, 5.7) | S1 a stale read on the standby while replay is paused, standby lag under write load with async against sync replication, manual failover with `pg_promote()`; a Redis replica serving old data when its link is down (`replica-serve-stale-data`); S2 Redis Cluster slots, `MOVED`, `CROSSSLOT`, hash tags and automatic failover |
 
 Notes:
@@ -80,18 +80,16 @@ The gain of an index grows with its selectivity: a common search phrase gains 2 
 
 ### 05 Concurrency Control
 
-C1, 100 buyers for 20 units:
+C1, 100 buyers for 20 units, each reading the stock, working 5 ms and writing it back:
 
-| Mode              | Sold | Oversold | Retries | Time (ms) |
-| ----------------- | ---- | -------- | ------- | --------- |
-| `naive`           | 100  | 80       | 0       | 408       |
-| `postgres`        | 20   | 0        | 0       | 141       |
-| `redis` (Lua gate) | 20  | 0        | 0       | 92        |
-| `for-update`      | 20   | 0        | 0       | 543       |
-| `repeatable-read` | 20   | 0        | 11      | 559       |
-| `serializable`    | 20   | 0        | 11      | 546       |
-| `redis-watch`     | 20   | 0        | 176     | 548       |
-| `nowait`          | 1    | 0        | 0       | 26 (99 refused as busy) |
+| Mode                               | Sold | Oversold | Retries |
+| ---------------------------------- | ---- | -------- | ------- |
+| PostgreSQL read-then-write (RC)    | 100  | 80       | 0       |
+| PostgreSQL conditional `UPDATE`    | 20   | 0        | 0       |
+| PostgreSQL `SELECT ... FOR UPDATE` | 20   | 0        | 0       |
+| PostgreSQL Serializable + retry    | 20   | 0        | 89      |
+| Redis `GET`, then `SET`            | 100  | 80       | 0       |
+| Redis Lua script                   | 20   | 0        | 0       |
 
 | Test | Result                                                                                                       |
 | ---- | ------------------------------------------------------------------------------------------------------------ |
