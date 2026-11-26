@@ -12,15 +12,16 @@ DEMO_NO_PAUSE=1 bash scripts/demo/02-indexing.sh   # run without pausing
 | --------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `01-data-storage-management.sh` | Data Storage & Management (3.1, 5.2) | E1 footprint and encoding of 10,000 sessions; E2 durable commit against a Redis write; E3 cost of `synchronous_commit` and `appendfsync`; E4 product-detail cache and LFU eviction; E5 rank of one product and checkout rate limiting; E6 dead row versions, `VACUUM` and key expiry |
 | `02-indexing.sh`                | Indexing (3.2, 5.3)                  | E1 point lookup (no index, hash, B-tree); E2 composite index removes the sort; E3 order history; E4 search with `ILIKE`, trigram GIN and full-text GIN; E5 top 10 by sales and the Redis Sorted Set; E6 write and space cost of indexes                                                  |
-| `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | Q1 to Q7 in both systems (Redis Query Engine for Q2), plans of joins, aggregates and subqueries, materialized view against a precomputed Redis Hash, plan reuse                                                                                                                            |
+| `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | Q1 to Q7 on the report's workload (Appendix C) in both systems: plans of filters, joins, aggregates and subqueries, the Redis Query Engine (`FT.SEARCH`, `FT.AGGREGATE`), three dependent Redis phases against one join, materialized view against a precomputed Redis Hash, plan reuse; each step also prints the value measured in the report |
 | `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`; T3 acknowledged writes lost after `SIGKILL`                                                                                                                                           |
 | `05-concurrency-control.sh` | Concurrency Control (3.5, 5.6) | C1 100 buyers for 20 units with read-then-write, conditional `UPDATE`, `FOR UPDATE`, Serializable with retries, Redis `GET`/`SET` and a Lua script; C2 write skew under Read Committed, Serializable and a Lua script; C3 deadlock and locking in `product_id` order |
 | `06-scalability.sh` | Scalability (3.6, 5.7) | S1 a stale read on the standby while replay is paused, standby lag under write load with async against sync replication, manual failover with `pg_promote()`; a Redis replica serving old data when its link is down (`replica-serve-stale-data`); S2 Redis Cluster slots, `MOVED`, `CROSSSLOT`, hash tags and automatic failover |
 
 Notes:
 
-- The scripts change no shop data. They work on scratch tables (`demo_*`) and Redis keys (`demo:*`), restore every setting they change and clean up on exit, even after Ctrl+C.
-- The seed catalogue is small, so `02-indexing.sh` builds its own 300,000-row tables; the other scripts use the seed data.
+- The scripts change no shop data. They work on scratch tables (`demo_*`, and the schema `demo_qp` in 03) and Redis keys (`demo:*`), restore every setting they change and clean up on exit, even after Ctrl+C.
+- The seed catalogue is small, so `02-indexing.sh` builds its own 300,000-row tables, and `03-query-processing.sh` loads the workload of the report (the generator, seed 20261008 and scale of the query-dbms repository: 10,000 products, 40,000 orders, 119,961 order items) with `qp_workload.py`, which needs `python3` on the host (standard library only). The other scripts use the seed data.
+- `03-query-processing.sh` passes `TIMEOUT 0` to the Redis Query Engine: the shop's Redis stops a search after 500 ms (`search-timeout`) and then returns partial results, which a slow laptop can reach on the first run.
 - T3 in `04-transaction.sh` kills throwaway containers (`bkmart-demo-durability-*`), never the shop's databases.
 - Numbers differ from the report (other machine, smaller data); the direction of every comparison is the same. One exception: on a native Linux host a killed Redis with `appendfsync everysec` loses nothing, because the AOF is already in the operating system's page cache.
 - Redis times come from `INFO commandstats` (server-side microseconds per call); PostgreSQL times come from `EXPLAIN ANALYZE` or from timing inside the server.
@@ -53,18 +54,20 @@ One run of every script on 22 November 2026, on the development laptop, after re
 
 The gain of an index grows with its selectivity: a common search phrase gains 2 to 6 times, a rare token about 270 times.
 
-### 03 Query Processing (seed data: 200 products)
+### 03 Query Processing (workload of the report: 10,000 products, 119,961 order items)
+
+Second run on 26 November 2026 on a Windows laptop (WSL 2, Docker Desktop); the first run after loading the data is slower. Plans, row counts and results are fixed by the seed; times vary between runs.
 
 | Query | PostgreSQL | Redis | Conclusion |
 | ----- | ---------- | ----- | ---------- |
-| Q1 | Index scan on the primary key 0.083 ms | `HGETALL` 7 µs | Both answer a key lookup at once |
-| Q2 | Seq scan + sort 0.068 ms (200 rows are cheaper to read than the index) | Query Engine `FT.SEARCH` 355 µs, 14 matches | PostgreSQL is faster for filtered queries |
-| Q3 | Live aggregation 0.680 ms | `ZRANGE bestsellers 0 9 REV` 4 µs | Redis wins because the ranking is precomputed |
-| Q4 | Nested loops over three index scans 0.142 ms | No joins: one read per order and product | PostgreSQL answers in one statement |
-| Q5 | Four-table join with aggregation 1.281 ms | Requires data rolled up in advance | Aggregation belongs to PostgreSQL |
-| Q6 | Recomputed 1.220 ms; materialized view 0.023 ms | Precomputed Hash 6 µs | Precomputation makes both systems fast |
-| Q7 | `NOT EXISTS` 0.227 ms, `NOT IN` 0.254 ms, `LEFT JOIN` 0.403 ms | Not applicable | `NOT IN` keeps a hashed SubPlan, the others become Anti Joins; on 200 products the times are close |
-| Reuse | Sixth execution of a prepared statement: 1 generic plan, 5 custom | Not applicable | The generic plan (`$1`) is no longer planned per call |
+| Q1 | Index scan on the primary key 0.092 ms | `HGETALL` 75 µs | Both answer a key lookup at once |
+| Q2 | Bitmap index scan of 510 rows + top-N sort 1.009 ms | `FT.SEARCH` 6,565 µs, 510 matches, `INTERSECT` of a TAG and a NUMERIC iterator | PostgreSQL is faster; both sort all 510 candidates |
+| Q3 | Two hash joins over 100,445 rows, 9,959 groups, 77.589 ms | `ZREVRANGE` 489 µs; same top three (38: 1,303, 42: 1,249, 8: 1,245) | Redis wins because the ranking is precomputed |
+| Q4 | Nested loops over three index scans, 13 rows, 0.981 ms | 23 commands in three dependent phases, 159 µs of server time plus three round trips | PostgreSQL answers in one statement |
+| Q5 | Parallel aggregation over 100,445 rows 59.670 ms | `FT.AGGREGATE` over 10,000 rolled-up documents 3,458 µs; same totals | Redis is faster only on data rolled up in advance |
+| Q6 | Recomputed 51.617 ms; materialized view 0.044 ms; `REFRESH` 305.437 ms | Precomputed Hash 10 µs | Precomputation makes both systems fast; the cost moves to keeping the copy fresh |
+| Q7 | `NOT EXISTS` (nested loop anti join) 12.153 ms, `NOT IN` (hashed SubPlan) 50.553 ms, `LEFT JOIN` (hash anti join) 59.103 ms; 5 products each | `FT.SEARCH` on `units_sold = 0` 3,662 µs, 5 products | `NOT EXISTS` becomes an anti-join; `NOT IN` keeps a SubPlan because of its NULL semantics |
+| Reuse | Sixth execution of a prepared statement: 1 generic plan, 5 custom | Not applicable | The generic plan (`$1`, `$2`, `$3`) is no longer planned per call |
 
 ### 04 Transaction
 
