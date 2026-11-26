@@ -4,6 +4,14 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
+# The demos share the scratch objects demo_* and demo:*, and each one drops them on exit.
+demo_pid_file="${TMPDIR:-/tmp}/bkmart-demo.pid"
+if [[ -f $demo_pid_file ]] && kill -0 "$(cat "$demo_pid_file")" 2> /dev/null; then
+  echo "Another demo is running (PID $(cat "$demo_pid_file")); stop it before starting a new one." >&2
+  exit 1
+fi
+echo $$ > "$demo_pid_file"
+
 docker compose exec -T postgres true 2>/dev/null || {
   echo "The databases are not running. Start them with: pnpm db:up" >&2
   exit 1

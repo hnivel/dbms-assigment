@@ -16,6 +16,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Server-side microseconds per UPDATE and COMMIT of one session row, averaged over 2,000 commits.
+pg_commit_us() {
+  pg -c "SET synchronous_commit = $1;" -c "DO \$\$ DECLARE t0 timestamptz := clock_timestamp(); BEGIN
+  FOR i IN 1..2000 LOOP UPDATE demo_sessions SET last_seen = i WHERE id = 1 + (i * 7919) % 10000; COMMIT; END LOOP;
+  RAISE NOTICE '%', round(extract(epoch FROM clock_timestamp() - t0) * 1e6 / 2000);
+END \$\$;" 2>&1 | sed -n 's/^NOTICE:  //p'
+}
+
 title "01 Data Storage & Management"
 
 step "E1. Storage footprint: the same 10,000 sessions in PostgreSQL and in Redis"
@@ -33,28 +41,28 @@ note "Small Hashes use the compact listpack encoding; every key still pays its o
 pause
 
 step "E2. One session update: durable PostgreSQL commit against a Redis write (server-side time)"
-pg -c "DO \$\$ DECLARE t0 timestamptz := clock_timestamp(); BEGIN
-  FOR i IN 1..2000 LOOP UPDATE demo_sessions SET last_seen = i WHERE id = 1 + (i * 7919) % 10000; COMMIT; END LOOP;
-  RAISE NOTICE 'PostgreSQL: % us per update and commit', round(extract(epoch FROM clock_timestamp() - t0) * 1e6 / 2000);
-END \$\$;" 2>&1 | sed 's/^NOTICE:  //'
+echo "PostgreSQL: $(pg_commit_us on) us per update and commit"
 hset_updates() { for i in $(seq 1 2000); do echo "HSET demo:session:$(( 1 + (i * 7919) % 10000 )) last_seen $i"; done | redis; }
 echo "Redis: $(redis_usec_per_call HSET hset_updates) us per HSET"
 note "Each PostgreSQL commit waits for the WAL flush to disk; the Redis write stays in memory."
 pause
 
 step "E3. Cost of durability: what each setting may lose and what it costs"
-pg -c "SET synchronous_commit = off;" -c "DO \$\$ DECLARE t0 timestamptz := clock_timestamp(); BEGIN
-  FOR i IN 1..2000 LOOP UPDATE demo_sessions SET last_seen = i WHERE id = 1 + (i * 7919) % 10000; COMMIT; END LOOP;
-  RAISE NOTICE 'PostgreSQL, synchronous_commit = off: % us per update and commit', round(extract(epoch FROM clock_timestamp() - t0) * 1e6 / 2000);
-END \$\$;" 2>&1 | sed 's/^NOTICE:  //'
+durability_row() { awk -v name="$1" -v us="$2" 'BEGIN {if (us < 1) us = 1; printf "    %-38s %10.0f %10.0f\n", name, us, 1e6 / us}'; }
+printf '    %-38s %10s %10s\n' "Setting (one client)" "us/write" "writes/s"
+for setting in on off; do
+  durability_row "PostgreSQL synchronous_commit = $setting" "$(pg_commit_us "$setting")"
+done
 for fsync_mode in everysec always; do
   redis CONFIG SET appendfsync "$fsync_mode" > /dev/null
-  printf 'Redis, appendfsync %-8s: ' "$fsync_mode"
-  docker compose exec -T redis redis-benchmark -t set -n 2000 -c 1 -q -r 1000 | tr '\r' '\n' | grep -E 'SET' | tail -1
+  sets_per_second=$(docker compose exec -T redis redis-benchmark -t set -n 2000 -c 1 -r 1000 --csv |
+    tr -d '\r' | awk -F'"' '$2 == "SET" {print $4}')
+  durability_row "Redis appendfsync $fsync_mode" "$(awk -v rate="$sets_per_second" 'BEGIN {print 1e6 / rate}')"
 done
 redis CONFIG SET appendfsync everysec > /dev/null
 redis EVAL "for _, key in ipairs(redis.call('KEYS', 'key:*')) do redis.call('DEL', key) end" 0 > /dev/null
-note "Off/everysec may lose the last moment of writes after a crash; on/always lose nothing acknowledged but wait for the disk."
+note "Off/everysec may lose the last moment of writes after a crash; on/always lose nothing acknowledged but wait for the disk." \
+  "PostgreSQL times are measured inside the server; Redis times include the client round trip of redis-benchmark."
 pause
 
 step "E4. Product-detail cache: the query against its cached copy"
@@ -71,16 +79,20 @@ echo "eviction policy: $(redis CONFIG GET maxmemory-policy | tail -1), limit $(r
 note "LFU keeps the most visited product pages when memory is full."
 pause
 
-step "E5. Rank of one product, and checkout rate limiting with INCR + EXPIRE NX"
-# A product whose units sold no other product shares, so both systems agree on its rank.
-member=$(redis ZRANGE bestsellers 0 29 REV WITHSCORES | paste - - |
-  awk '{count[$2]++; id[NR] = $1; units[NR] = $2} END {for (i = 1; i <= NR; i++) if (count[units[i]] == 1) {print id[i]; exit}}')
-query="SELECT count(*) + 1 AS rank FROM (SELECT oi.product_id FROM order_items oi JOIN orders o ON o.id = oi.order_id
-WHERE o.status <> 'cancelled' GROUP BY oi.product_id
-HAVING sum(oi.quantity) > (SELECT sum(oi2.quantity) FROM order_items oi2 JOIN orders o2 ON o2.id = oi2.order_id
-                           WHERE o2.status <> 'cancelled' AND oi2.product_id = $member)) t;"
-echo "PostgreSQL rank of product $member: $(pg_value "$query"), $(explain "$query" | grep 'Execution Time' | sed 's/.*: //')"
-echo "Redis ZREVRANK: $(( $(redis ZREVRANK bestsellers "$member") + 1 )), $(redis_time_us ZREVRANK bestsellers "$member") us"
+step "E5. Top 5 best sellers, and checkout rate limiting with INCR + EXPIRE NX"
+# Ties are ordered like ZRANGE ... REV: by member, compared as text, descending.
+query="SELECT oi.product_id, sum(oi.quantity) AS units
+FROM order_items oi JOIN orders o ON o.id = oi.order_id
+WHERE o.status <> 'cancelled'
+GROUP BY oi.product_id
+ORDER BY units DESC, oi.product_id::text DESC
+LIMIT 5;"
+echo "PostgreSQL aggregates the orders; Redis reads the sorted set: ZRANGE bestsellers 0 4 REV WITHSCORES"
+printf '    %-6s %-20s %-20s\n' Rank "PostgreSQL" "Redis"
+paste <(pg_value "$query" | tr '|' ' ') <(redis ZRANGE bestsellers 0 4 REV WITHSCORES | paste -d ' ' - -) |
+  awk '{printf "    %-6d product %-4s %4s u   product %-4s %4s u\n", NR, $1, $2, $3, $4}'
+echo "    process time: PostgreSQL $(explain "$query" | grep 'Execution Time' | sed 's/.*: //')," \
+  "Redis $(redis_time_us ZRANGE bestsellers 0 4 REV WITHSCORES) us"
 note "The shop allows 5 checkouts per customer per minute:"
 key="demo:rate:checkout:7:$(( $(date +%s) / 60 ))"
 for attempt in 1 2 3 4 5 6; do
