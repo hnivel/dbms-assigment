@@ -15,7 +15,7 @@ DEMO_NO_PAUSE=1 bash scripts/demo/02-indexing.sh   # run without pausing
 | `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | Q1 to Q7 on the report's workload (Appendix C) in both systems: plans of filters, joins, aggregates and subqueries, the Redis Query Engine (`FT.SEARCH`, `FT.AGGREGATE`), three dependent Redis phases against one join, materialized view against a precomputed Redis Hash, plan reuse; each step also prints the value measured in the report |
 | `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`; T3 acknowledged writes lost after `SIGKILL`                                                                                                                                           |
 | `05-concurrency-control.sh` | Concurrency Control (3.5, 5.6) | C1 100 buyers for 20 units with read-then-write, conditional `UPDATE`, `FOR UPDATE`, Serializable with retries, Redis `GET`/`SET` and a Lua script; C2 write skew under Read Committed, Serializable and a Lua script; C3 deadlock and locking in `product_id` order |
-| `06-scalability.sh` | Scalability (3.6, 5.7) | S1 a stale read on the standby while replay is paused, standby lag under write load with async against sync replication, manual failover with `pg_promote()`; a Redis replica serving old data when its link is down (`replica-serve-stale-data`); S2 Redis Cluster slots, `MOVED`, `CROSSSLOT`, hash tags and automatic failover |
+| `06-scalability.sh` | Scalability (3.6, 5.7) | S1 a stale read on the standby while replay is paused, and manual failover with `pg_promote()` on a throwaway pair; S2 automatic failover of a Redis Cluster on six throwaway nodes |
 
 Notes:
 
@@ -107,11 +107,7 @@ C1, 100 buyers for 20 units, each reading the stock, working 5 ms and writing it
 | Test | Result |
 | ---- | ------ |
 | S1 | Replay paused on the standby: the primary returns price 12, the standby still returns 10; after resume the standby returns 12 |
-| S1 | pgbench (4 clients, 10 s): asynchronous 460 TPS with the standby 4.7 to 8.7 ms behind; synchronous 401 TPS (about 13% lower) |
 | S1 | Throwaway pair: after the primary is killed the standby stays read-only (`cannot execute INSERT`); after `pg_promote()` it accepts the insert |
-| Redis | Link to the master cut, master sets price 12: the replica (`master_link_status:down`) still returns 10; with `replica-serve-stale-data no` it answers `MASTERDOWN`; after reconnecting it returns 12 |
-| S2 | Six nodes, three masters with slot ranges 0-5460, 5461-10922, 10923-16383; `cart:1`, `cart:2`, `cart:3` fall in slots 1420, 13807 and 9678 |
-| S2 | `MSET cart:1 a cart:2 b`: `CROSSSLOT`; `MSET {user:42}:cart a {user:42}:session b`: OK, both in slot 15880 |
-| S2 | Master of slot 15880 killed: its replica serves the slot after 7.9 s (`cluster-node-timeout` 5 s), and the write succeeds |
+| S2 | Six nodes, three masters with one replica each; the master of the slot of `cart:42` killed: its replica serves the slot after 7.1 s (`cluster-node-timeout` 5 s), and the write succeeds |
 
-The PostgreSQL steps of 06 use the shop's primary and standby; the failover and every Redis step use throwaway containers (`bkmart-demo-scale-*`). The synchronous throughput varies between runs (earlier runs measured 10% to 39% lower); the loss is always present.
+The stale read uses the shop's primary and standby; the two failovers use throwaway containers (`bkmart-demo-scale-*`). Rerun on 26 November 2026 after the script was reduced to these three steps.

@@ -1,37 +1,29 @@
 #!/usr/bin/env bash
 # Demo 06: Scalability (report Section 3.6, experiments S1 and S2 of Section 5.7).
-#   S1 PostgreSQL streaming replication of the shop: standby state, a stale read while replay is paused,
-#      standby lag under write load with async against sync replication, and a manual failover
-#      (pg_promote) on a throwaway primary and standby
-#   Redis replica serving stale data when its link is down (replica-serve-stale-data yes/no)
-#   S2 Redis Cluster on six throwaway nodes: hash slots, MOVED, CROSSSLOT, hash tags and automatic failover
-# The shop's databases are only read, paused for replay and switched to synchronous replication for a moment;
-# every setting is restored at the end. Throwaway containers are named bkmart-demo-scale-*.
+#   S1 a stale read on the shop's standby while replay is paused, and a manual failover (pg_promote)
+#      on a throwaway primary and standby
+#   S2 automatic failover of a Redis Cluster on six throwaway nodes
+# The shop's standby is only read and paused for replay, and resumed at the end.
+# Throwaway containers are named bkmart-demo-scale-*.
 source "$(dirname "$0")/lib.sh"
 network=bkmart-demo-scale
 cleanup() {
   pg_replica -c "SELECT pg_wal_replay_resume();" > /dev/null 2>&1 || true
-  pg -c "ALTER SYSTEM RESET synchronous_standby_names;" -c "SELECT pg_reload_conf();" > /dev/null
-  pg -c "DROP TABLE IF EXISTS demo_sc_prices;" -c "DROP DATABASE IF EXISTS demo_scale;" > /dev/null
+  pg -c "DROP TABLE IF EXISTS demo_sc_prices;" > /dev/null
   docker ps -aq --filter "name=bkmart-demo-scale-" | xargs -r docker rm -f -v > /dev/null
   docker network rm "$network" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-pgbench() { docker compose exec -T postgres sh -c 'exec pgbench -U "$POSTGRES_USER" "$@" 2>&1' pgbench "$@"; }
 ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
 wait_for_log() { until [[ $(docker logs "$1" 2>&1 | grep -c "$2") -ge $3 ]]; do sleep 0.3; done; }
 
 title "06 Scalability"
 docker network create "$network" > /dev/null
 
-step "S1. The shop's primary streams its WAL to one hot standby"
+step "S1. Stale read: the shop's standby answers with the old value until it replays the change"
 pg -c "SELECT application_name, state, sync_state, replay_lag FROM pg_stat_replication;"
 echo "standby in recovery mode: $(pg_replica -At -c "SELECT pg_is_in_recovery();")"
-note "The shop sends product search to the standby and every write and checkout read to the primary."
-pause
-
-step "S1. Stale read: while the standby has not replayed a change, it still answers with the old value"
 pg -c "CREATE TABLE demo_sc_prices (product_id int PRIMARY KEY, price int); INSERT INTO demo_sc_prices VALUES (1, 10);"
 sleep 0.3
 echo "SELECT pg_wal_replay_pause();  -- on the standby, to make a lagging replica visible"
@@ -41,31 +33,8 @@ echo "primary: price $(pg_value "SELECT price FROM demo_sc_prices") | standby: p
 pg_replica -c "SELECT pg_wal_replay_resume();" > /dev/null
 sleep 0.3
 echo "after pg_wal_replay_resume(): standby price $(pg_replica -At -c "SELECT price FROM demo_sc_prices")"
-pause
-
-step "S1. Under write load the standby lags behind: async against sync replication (pgbench TPC-B, 4 clients, 10 s)"
-pg -c "CREATE DATABASE demo_scale;"
-pgbench -i -q -s 5 demo_scale > /dev/null
-sample_lag() {
-  for _ in 1 2 3 4 5 6 7 8; do
-    sleep 1
-    pg -At -c "SELECT '    standby ' || sync_state || ': replay lag ' || coalesce(round(extract(epoch FROM replay_lag) * 1000, 1)::text, '0') || ' ms, '
-      || pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) || ' bytes of WAL not yet replayed' FROM pg_stat_replication;"
-  done
-}
-for mode in asynchronous synchronous; do
-  if [[ $mode == synchronous ]]; then
-    pg -c "ALTER SYSTEM SET synchronous_standby_names = '*';" -c "SELECT pg_reload_conf();" > /dev/null
-    sleep 1
-  fi
-  echo "$mode:"
-  sample_lag &
-  pgbench -c 4 -j 2 -T 10 demo_scale | grep -E '^tps' | sed 's/ (without initial connection time)//; s/^/    /'
-  wait
-done
-pg -c "ALTER SYSTEM RESET synchronous_standby_names;" -c "SELECT pg_reload_conf();" > /dev/null
-note "Every read on the standby may miss the commits of the last few milliseconds, which is why checkout reads the primary." \
-  "Synchronous mode makes COMMIT wait for the standby: no committed order is lost on failover, at the cost of throughput."
+note "Every read on the standby may miss the latest commits, so the shop sends only product search there;" \
+  "writes and checkout reads go to the primary."
 pause
 
 step "S1. PostgreSQL does not fail over by itself (throwaway primary and standby)"
@@ -90,30 +59,7 @@ standby "SELECT pg_promote()" > /dev/null
 echo "after promotion: in recovery $(standby "SELECT pg_is_in_recovery()"); INSERT -> $(standby "INSERT INTO orders VALUES (2)"); orders $(standby "SELECT count(*) FROM orders")"
 pause
 
-step "Redis: a replica that lost its master keeps serving its old data (throwaway master and replica)"
-docker run -d --name bkmart-demo-scale-redis-master --network "$network" redis:8.10.2 redis-server --repl-timeout 5 > /dev/null
-docker run -d --name bkmart-demo-scale-redis-replica --network "$network" redis:8.10.2 \
-  redis-server --replicaof bkmart-demo-scale-redis-master 6379 --repl-timeout 5 > /dev/null
-master() { docker exec bkmart-demo-scale-redis-master redis-cli "$@"; }
-replica() { docker exec bkmart-demo-scale-redis-replica redis-cli "$@" 2>&1; }
-until [[ $(replica INFO replication | grep -c 'master_link_status:up') -eq 1 ]]; do sleep 0.3; done
-master SET price:1 10 > /dev/null
-sleep 0.3
-echo "master SET price:1 10 -> replica GET price:1 = $(replica GET price:1)"
-docker network disconnect "$network" bkmart-demo-scale-redis-replica
-master SET price:1 12 > /dev/null
-until [[ $(replica INFO replication | grep -c 'master_link_status:down') -eq 1 ]]; do sleep 0.5; done
-echo "link cut, master SET price:1 12"
-echo "replica: $(replica INFO replication | grep master_link_status | tr -d '\r'), GET price:1 = $(replica GET price:1) (stale)"
-replica CONFIG SET replica-serve-stale-data no > /dev/null
-echo "replica-serve-stale-data no -> GET price:1 = $(replica GET price:1)"
-docker network connect "$network" bkmart-demo-scale-redis-replica
-until [[ $(replica INFO replication | grep -c 'master_link_status:up') -eq 1 ]]; do sleep 0.3; done
-echo "link restored -> GET price:1 = $(replica GET price:1)"
-note "By default a Redis replica answers with possibly old data; with replica-serve-stale-data no it refuses instead."
-pause
-
-step "S2. Redis Cluster: six throwaway nodes, three masters with one replica each"
+step "S2. Redis Cluster fails over by itself (six throwaway nodes, three masters with one replica each)"
 for node in 1 2 3 4 5 6; do
   docker run -d --name "bkmart-demo-scale-node-$node" --network "$network" redis:8.10.2 redis-server \
     --cluster-enabled yes --cluster-node-timeout 5000 --appendonly no --save "" > /dev/null
@@ -127,38 +73,43 @@ until docker exec bkmart-demo-scale-node-1 redis-cli CLUSTER INFO | grep -q 'clu
 until [[ $(for node in 1 2 3 4 5 6; do docker exec "bkmart-demo-scale-node-$node" redis-cli INFO replication; done |
   grep -c 'master_link_status:up') -eq 3 ]]; do sleep 0.5; done
 node_cli() { docker exec "bkmart-demo-scale-node-$1" redis-cli "${@:2}" 2>&1; }
-container_of() { for node in 1 2 3 4 5 6; do if [[ $(ip_of "bkmart-demo-scale-node-$node") == "$1" ]]; then echo "$node"; fi; done; }
-node_cli 1 CLUSTER NODES | awk '{split($2, a, "@"); print "    " a[1], ($3 ~ /master/ ? "master" : "replica"), $9}' | sort -k2
-pause
-
-step "S2. Every key belongs to one of 16,384 hash slots; a node redirects requests for slots it does not own"
-for key in cart:1 cart:2 cart:3; do echo "CLUSTER KEYSLOT $key = $(node_cli 1 CLUSTER KEYSLOT "$key")"; done
-echo "SET cart:1 on node 1 without cluster mode -> $(node_cli 1 SET cart:1 x)"
-echo "same with redis-cli -c -> $(node_cli 1 -c SET cart:1 x)"
-pause
-
-step "S2. Multi-key commands need one slot; hash tags put related keys together"
-echo "MSET cart:1 a cart:2 b -> $(node_cli 1 -c MSET cart:1 a cart:2 b)"
-echo "MSET {user:42}:cart a {user:42}:session b -> $(node_cli 1 -c MSET '{user:42}:cart' a '{user:42}:session' b)" \
-  "(both in slot $(node_cli 1 CLUSTER KEYSLOT '{user:42}:cart'))"
-pause
-
-step "S2. Automatic failover: kill the master that owns {user:42}, time until writes succeed again"
-slot=$(node_cli 1 CLUSTER KEYSLOT '{user:42}:cart')
+names=$(for node in 1 2 3 4 5 6; do echo "$(ip_of "bkmart-demo-scale-node-$node") node-$node"; done)
+name_of() { awk -v ip="$1" '$1 == ip {print $2}' <<< "$names"; }
+# One line per live master with its slots and replicas, as node $1 sees the cluster, then the failed nodes.
+cluster_table() {
+  node_cli "$1" CLUSTER NODES | awk -v names="$names" '
+    BEGIN { n = split(names, line, "\n"); for (i = 1; i <= n; i++) { split(line[i], f, " "); name[f[1]] = f[2] } }
+    { split($2, a, ":"); node[$1] = name[a[1]]; flags[$1] = $3; master[$1] = $4
+      slots[$1] = ""; for (i = 9; i <= NF; i++) slots[$1] = slots[$1] " " $i }
+    END {
+      for (id in node) if (flags[id] ~ /master/ && flags[id] !~ /fail/) {
+        replicas = ""; for (r in node) if (master[r] == id && flags[r] !~ /fail/) replicas = replicas " " node[r]
+        printf "1    %s  master  slots%-13s  replica:%s\n", node[id], slots[id], (replicas == "" ? " none" : replicas)
+      }
+      for (id in node) if (flags[id] ~ /fail/) printf "2    %s  failed\n", node[id]
+    }' | sort | cut -c2-
+}
+key=cart:42
+slot=$(node_cli 1 CLUSTER KEYSLOT "$key")
 # Address of the live master that serves $slot, as seen by node $1.
 slot_owner() {
   node_cli "$1" CLUSTER NODES | awk -v slot="$slot" '$3 ~ /master/ && $3 !~ /fail/ {
     for (i = 9; i <= NF; i++) { split($i, r, "-"); if (slot >= r[1] && slot <= (r[2] == "" ? r[1] : r[2])) { split($2, a, ":"); print a[1] } } }'
 }
+echo "Before:"
+cluster_table 1
 owner_ip=$(slot_owner 1)
-victim=$(container_of "$owner_ip")
-probe=$(( victim == 1 ? 2 : 1 ))
-echo "master of slot $slot: node $victim ($owner_ip); killing it"
-docker kill "bkmart-demo-scale-node-$victim" > /dev/null
+victim=$(name_of "$owner_ip")
+probe=$([[ $victim == node-1 ]] && echo 2 || echo 1)
+echo
+echo "$key is in slot $slot, which $victim serves. Killing $victim."
+docker kill "bkmart-demo-scale-$victim" > /dev/null
 started=$(date +%s.%N)
 until new_owner=$(slot_owner "$probe") && [[ -n $new_owner && $new_owner != "$owner_ip" ]]; do sleep 0.2; done
-echo "slot $slot served by $new_owner after $(awk -v s="$started" -v e="$(date +%s.%N)" 'BEGIN {printf "%.1f", e - s}') s (cluster-node-timeout 5 s)"
-echo "SET {user:42}:cart through the cluster -> $(docker exec "bkmart-demo-scale-node-$(container_of "$new_owner")" redis-cli -c SET '{user:42}:cart' after-failover)"
-node_cli "$probe" CLUSTER NODES | awk '$3 ~ /fail/ {split($2, a, "@"); print "    " a[1], "failed"} $3 ~ /master/ && $3 !~ /fail/ {split($2, a, "@"); print "    " a[1], "master", $9}'
-note "The replica of the killed master was elected without any extra component; writes acknowledged by the old" \
-  "master but not yet replicated would be lost, because replication is asynchronous."
+elapsed=$(awk -v s="$started" -v e="$(date +%s.%N)" 'BEGIN {printf "%.1f", e - s}')
+echo "Result: $(name_of "$new_owner") took over slot $slot after $elapsed s; SET $key -> $(node_cli "${probe}" -c SET "$key" after-failover)"
+echo
+echo "After:"
+cluster_table "$probe"
+note "The replica of the killed master was elected without any extra component (cluster-node-timeout 5 s plus the election)." \
+  "Writes the old master acknowledged but had not yet sent to its replica would be lost: replication is asynchronous."
