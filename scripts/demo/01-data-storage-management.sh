@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Demo 01: Data Storage & Management (report Section 3.1, experiments E1 to E6 of Section 5.2).
+# Demo 01: Data Storage & Management (report Section 3.1, experiments E1 and E3 to E6 of Section 5.2).
 # A small live version of each experiment on the shop's databases:
 #   E1 storage footprint and encoding of 10,000 sessions in both systems
-#   E2 cost of one session update (durable PostgreSQL commit against a Redis write)
 #   E3 cost of durability (synchronous_commit on/off, appendfsync everysec/always)
 #   E4 product-detail cache (query against cached copy, eviction policy)
-#   E5 rank of one product and checkout rate limiting
+#   E5 top 5 best sellers in both systems
 #   E6 MVCC dead row versions and VACUUM, Redis key expiry
 # Uses the scratch table demo_sessions and Redis keys demo:*, removed at the end.
 source "$(dirname "$0")/lib.sh"
@@ -40,13 +39,6 @@ echo "one Hash: encoding $(redis OBJECT ENCODING demo:session:1), $(redis MEMORY
 note "Small Hashes use the compact listpack encoding; every key still pays its own overhead in RAM."
 pause
 
-step "E2. One session update: durable PostgreSQL commit against a Redis write (server-side time)"
-echo "PostgreSQL: $(pg_commit_us on) us per update and commit"
-hset_updates() { for i in $(seq 1 2000); do echo "HSET demo:session:$(( 1 + (i * 7919) % 10000 )) last_seen $i"; done | redis; }
-echo "Redis: $(redis_usec_per_call HSET hset_updates) us per HSET"
-note "Each PostgreSQL commit waits for the WAL flush to disk; the Redis write stays in memory."
-pause
-
 step "E3. Cost of durability: what each setting may lose and what it costs"
 durability_row() { awk -v name="$1" -v us="$2" 'BEGIN {if (us < 1) us = 1; printf "    %-38s %10.0f %10.0f\n", name, us, 1e6 / us}'; }
 printf '    %-38s %10s %10s\n' "Setting (one client)" "us/write" "writes/s"
@@ -79,7 +71,7 @@ echo "eviction policy: $(redis CONFIG GET maxmemory-policy | tail -1), limit $(r
 note "LFU keeps the most visited product pages when memory is full."
 pause
 
-step "E5. Top 5 best sellers, and checkout rate limiting with INCR + EXPIRE NX"
+step "E5. Top 5 best sellers"
 # Ties are ordered like ZRANGE ... REV: by member, compared as text, descending.
 query="SELECT oi.product_id, sum(oi.quantity) AS units
 FROM order_items oi JOIN orders o ON o.id = oi.order_id
@@ -93,13 +85,6 @@ paste <(pg_value "$query" | tr '|' ' ') <(redis ZRANGE bestsellers 0 4 REV WITHS
   awk '{printf "    %-6d product %-4s %4s u   product %-4s %4s u\n", NR, $1, $2, $3, $4}'
 echo "    process time: PostgreSQL $(explain "$query" | grep 'Execution Time' | sed 's/.*: //')," \
   "Redis $(redis_time_us ZRANGE bestsellers 0 4 REV WITHSCORES) us"
-note "The shop allows 5 checkouts per customer per minute:"
-key="demo:rate:checkout:7:$(( $(date +%s) / 60 ))"
-for attempt in 1 2 3 4 5 6; do
-  count=$(redis INCR "$key"); redis EXPIRE "$key" 60 NX > /dev/null
-  [[ $count -le 5 ]] && verdict=allowed || verdict=refused
-  echo "    attempt $attempt: counter $count -> $verdict (TTL $(redis TTL "$key") s)"
-done
 pause
 
 step "E6. MVCC: every UPDATE leaves an old row version that VACUUM reclaims"

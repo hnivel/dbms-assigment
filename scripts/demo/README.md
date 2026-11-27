@@ -10,7 +10,7 @@ DEMO_NO_PAUSE=1 bash scripts/demo/02-indexing.sh   # run without pausing
 
 | Script                            | Topic (report)                       | What it demonstrates                                                                                                                                                                                                                                                                       |
 | --------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `01-data-storage-management.sh` | Data Storage & Management (3.1, 5.2) | E1 footprint and encoding of 10,000 sessions; E2 durable commit against a Redis write; E3 cost of `synchronous_commit` and `appendfsync`; E4 product-detail cache and LFU eviction; E5 top 5 best sellers and checkout rate limiting; E6 dead row versions, `VACUUM` and key expiry |
+| `01-data-storage-management.sh` | Data Storage & Management (3.1, 5.2) | E1 footprint and encoding of 10,000 sessions; E3 cost of `synchronous_commit` and `appendfsync`; E4 product-detail cache and LFU eviction; E5 top 5 best sellers; E6 dead row versions, `VACUUM` and key expiry |
 | `02-indexing.sh`                | Indexing (3.2, 5.3)                  | E1 point lookup (no index, hash, B-tree); E2 composite index removes the sort; E3 order history; E4 search with `ILIKE`, trigram GIN and full-text GIN; E5 top 10 by sales and the Redis Sorted Set; E6 write and space cost of indexes                                                  |
 | `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | Q1 to Q7 on the report's workload (Appendix C) in both systems: plans of filters, joins, aggregates and subqueries, the Redis Query Engine (`FT.SEARCH`, `FT.AGGREGATE`), three dependent Redis phases against one join, materialized view against a precomputed Redis Hash, plan reuse; each step also prints the value measured in the report |
 | `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`; T3 acknowledged writes lost after `SIGKILL`                                                                                                                                           |
@@ -35,10 +35,9 @@ One run of every script on 22 November 2026, on the development laptop, after re
 | Test | PostgreSQL | Redis | Conclusion |
 | ---- | ---------- | ----- | ---------- |
 | E1 | 10,000 sessions: 1,184 kB (table + primary key) | 2,611 kB; one Hash is a 139-byte `listpack` | PostgreSQL stores the same sessions in less space |
-| E2 | 3,274 µs per update and commit | 1.59 µs per `HSET` | A durable commit waits for the WAL flush; Redis stays in memory |
 | E3 | `synchronous_commit` `on` 3,218 µs (311 commits/s), `off` 11 µs (90,909 commits/s) | `appendfsync` `everysec` 34 µs (28,986 SET/s), `always` 3,677 µs (272 SET/s) | Durability costs one disk flush per write in both systems |
 | E4 | Product-detail query 0.141 ms | `GET` of the cached JSON 4 µs; policy `allkeys-lfu` | The cache answers about 35 times faster |
-| E5 | Top 5 by aggregation over the orders 1.029 ms | `ZRANGE bestsellers 0 4 REV WITHSCORES` 7 µs, same five products and units; 6th checkout in a minute refused | The Sorted Set holds the ranking; `INCR` + `EXPIRE NX` limits the rate |
+| E5 | Top 5 by aggregation over the orders 1.029 ms | `ZRANGE bestsellers 0 4 REV WITHSCORES` 7 µs, same five products and units | The Sorted Set holds the ranking |
 | E6 | Full-table update: 10,181 dead rows, 0 after `VACUUM` | Key with a 3 s TTL gone after 4 s, no cleanup job | MVCC needs VACUUM; Redis expiry is built in |
 
 ### 02 Indexing (scratch tables of 300,000 products and 500,000 orders)
