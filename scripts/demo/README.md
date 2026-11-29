@@ -12,7 +12,7 @@ DEMO_NO_PAUSE=1 bash scripts/demo/02-indexing.sh   # run without pausing
 | --------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `01-data-storage-management.sh` | Data Storage & Management (3.1, 5.2) | E1 footprint and encoding of 10,000 sessions; E3 cost of `synchronous_commit` and `appendfsync`; E4 product-detail cache and LFU eviction; E5 top 5 best sellers; E6 dead row versions, `VACUUM` and key expiry |
 | `02-indexing.sh`                | Indexing (3.2, 5.3)                  | E1 point lookup (no index, hash, B-tree); E2 composite index removes the sort; E3 order history; E4 search with `ILIKE`, trigram GIN and full-text GIN; E5 top 10 by sales and the Redis Sorted Set; E6 write and space cost of indexes                                                  |
-| `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | Q1 to Q7 on the report's workload (Appendix C) in both systems: plans of filters, joins, aggregates and subqueries, the Redis Query Engine (`FT.SEARCH`, `FT.AGGREGATE`), three dependent Redis phases against one join, materialized view against a precomputed Redis Hash, plan reuse; each step also prints the value measured in the report |
+| `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | On the report's workload (Appendix C), in both systems: Q1 top 10 best sellers, recomputed against a precomputed Sorted Set; Q2 order history, one join against three dependent Redis phases; Q3 revenue per category, live aggregation against `FT.AGGREGATE` over rolled-up data; Q4 the same dashboard from a materialized view and a precomputed Hash, and the cost of `REFRESH`; Q5 three SQL forms of a subquery and their plans; Q6 plan reuse of a prepared statement. Product lookup and composite filtering are index lookups and are left to 02 |
 | `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`; T3 acknowledged writes lost after `SIGKILL`                                                                                                                                           |
 | `05-concurrency-control.sh` | Concurrency Control (3.5, 5.6) | C1 100 buyers for 20 units with read-then-write, conditional `UPDATE`, `FOR UPDATE`, Serializable with retries, Redis `GET`/`SET` and a Lua script; C2 write skew under Read Committed, Serializable and a Lua script; C3 deadlock and locking in `product_id` order |
 | `06-scalability.sh` | Scalability (3.6, 5.7) | S1 a stale read on the standby while replay is paused, and manual failover with `pg_promote()` on a throwaway pair; S2 automatic failover of a Redis Cluster on six throwaway nodes |
@@ -55,18 +55,16 @@ The gain of an index grows with its selectivity: a common search phrase gains 2 
 
 ### 03 Query Processing (workload of the report: 10,000 products, 119,961 order items)
 
-Second run on 26 November 2026 on a Windows laptop (WSL 2, Docker Desktop); the first run after loading the data is slower. Plans, row counts and results are fixed by the seed; times vary between runs.
+Run on 26 November 2026 with `DEMO_NO_PAUSE=1`. Plans, row counts and results are fixed by the seed; times vary between runs (the first run after loading is slower). The demo numbers its steps Q1 to Q6, as the report does (Section 5.4, Appendix C).
 
 | Query | PostgreSQL | Redis | Conclusion |
 | ----- | ---------- | ----- | ---------- |
-| Q1 | Index scan on the primary key 0.092 ms | `HGETALL` 75 µs | Both answer a key lookup at once |
-| Q2 | Bitmap index scan of 510 rows + top-N sort 1.009 ms | `FT.SEARCH` 6,565 µs, 510 matches, `INTERSECT` of a TAG and a NUMERIC iterator | PostgreSQL is faster; both sort all 510 candidates |
-| Q3 | Two hash joins over 100,445 rows, 9,959 groups, 77.589 ms | `ZREVRANGE` 489 µs; same top three (38: 1,303, 42: 1,249, 8: 1,245) | Redis wins because the ranking is precomputed |
-| Q4 | Nested loops over three index scans, 13 rows, 0.981 ms | 23 commands in three dependent phases, 159 µs of server time plus three round trips | PostgreSQL answers in one statement |
-| Q5 | Parallel aggregation over 100,445 rows 59.670 ms | `FT.AGGREGATE` over 10,000 rolled-up documents 3,458 µs; same totals | Redis is faster only on data rolled up in advance |
-| Q6 | Recomputed 51.617 ms; materialized view 0.044 ms; `REFRESH` 305.437 ms | Precomputed Hash 10 µs | Precomputation makes both systems fast; the cost moves to keeping the copy fresh |
-| Q7 | `NOT EXISTS` (nested loop anti join) 12.153 ms, `NOT IN` (hashed SubPlan) 50.553 ms, `LEFT JOIN` (hash anti join) 59.103 ms; 5 products each | `FT.SEARCH` on `units_sold = 0` 3,662 µs, 5 products | `NOT EXISTS` becomes an anti-join; `NOT IN` keeps a SubPlan because of its NULL semantics |
-| Reuse | Sixth execution of a prepared statement: 1 generic plan, 5 custom | Not applicable | The generic plan (`$1`, `$2`, `$3`) is no longer planned per call |
+| Q1 best sellers | Two hash joins over 100,445 rows, 9,959 groups, 77.9 ms | `ZREVRANGE` 0.012 ms; same top three (38: 1,303, 42: 1,249, 8: 1,245) | Redis wins because the ranking is precomputed |
+| Q2 order history | Nested loops over three index scans, 13 rows, 0.241 ms | 23 commands in three dependent phases, 0.129 ms of server time plus three round trips | PostgreSQL answers in one statement |
+| Q3 revenue per category | Parallel aggregation over 100,445 rows, 37.3 ms | `FT.AGGREGATE` over 10,000 rolled-up documents, 1.146 ms; same totals | Redis is faster only on data rolled up in advance |
+| Q4 dashboard | Recomputed 36.1 ms; materialized view 0.038 ms; `REFRESH` 28.8 ms | Precomputed Hash 0.010 ms | Precomputation makes both systems fast; the cost moves to keeping the copy fresh |
+| Q5 subquery forms | `NOT EXISTS` nested loop anti join 4.1 ms, `NOT IN` hashed SubPlan 39.4 ms, `LEFT JOIN` hash anti join 39.1 ms; 5 products each | `FT.SEARCH` on `units_sold = 0` 0.351 ms, 5 products | `NOT EXISTS` becomes an anti-join; `NOT IN` keeps a SubPlan because of its NULL semantics |
+| Q6 plan reuse | Five executions with the narrow price range, then the broad one: 5 custom plans, 1 generic; the broad range keeps the same plan shape | Not applicable | The generic plan (`$1`, `$2`, `$3`) is no longer planned per call |
 
 ### 04 Transaction
 
@@ -108,5 +106,4 @@ C1, 100 buyers for 20 units, each reading the stock, working 5 ms and writing it
 | S1 | Replay paused on the standby: the primary returns price 12, the standby still returns 10; after resume the standby returns 12 |
 | S1 | Throwaway pair: after the primary is killed the standby stays read-only (`cannot execute INSERT`); after `pg_promote()` it accepts the insert |
 | S2 | Six nodes, three masters with one replica each; the master of the slot of `cart:42` killed: its replica serves the slot after 7.1 s (`cluster-node-timeout` 5 s), and the write succeeds |
-
 The stale read uses the shop's primary and standby; the two failovers use throwaway containers (`bkmart-demo-scale-*`). Rerun on 26 November 2026 after the script was reduced to these three steps.
