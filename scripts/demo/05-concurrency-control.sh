@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
-# Demo 05: Concurrency Control (report Section 3.5, experiments C1 to C3 of Section 5.6).
+# Demo 05: Concurrency Control (report Section 3.5, experiments C1 and C3 of Section 5.6).
 #   C1 lost update: 100 buyers race for 20 flash-sale units with read-then-write, a conditional UPDATE,
 #      FOR UPDATE, Serializable with retries, Redis GET then SET, and a Redis Lua script
-#   C2 write skew: 5 administrators each put 40 of 100 units on sale; at most two sales are valid
 #   C3 deadlock: two checkouts lock two products in opposite order, then in product_id order
 # All steps use the scratch tables demo_cc_* and Redis keys demo:*, removed at the end.
 source "$(dirname "$0")/lib.sh"
 cleanup() {
   redis_drop_demo_keys
-  pg -c "DROP TABLE IF EXISTS demo_cc_sales, demo_cc_products, demo_cc_orders;"
+  pg -c "DROP TABLE IF EXISTS demo_cc_products, demo_cc_orders;"
 }
 trap cleanup EXIT
 
 title "05 Concurrency Control"
-pg -c "SET client_min_messages = warning; DROP TABLE IF EXISTS demo_cc_sales, demo_cc_products, demo_cc_orders;
+pg -c "SET client_min_messages = warning; DROP TABLE IF EXISTS demo_cc_products, demo_cc_orders;
 CREATE TABLE demo_cc_products (id int PRIMARY KEY, stock int NOT NULL CHECK (stock >= 0));
-CREATE TABLE demo_cc_orders (id serial PRIMARY KEY);
-CREATE TABLE demo_cc_sales (id serial PRIMARY KEY, product_id int NOT NULL, quantity int NOT NULL);"
+CREATE TABLE demo_cc_orders (id serial PRIMARY KEY);"
 
 step "C1. Lost update: 100 buyers press Buy at the same moment for 20 flash-sale units"
 # One docker exec starts the 100 buyers inside the container, so they really run at the same time.
@@ -62,40 +60,6 @@ redis_race "Redis Lua script" "redis-cli EVAL \"if tonumber(redis.call('GET', KE
   redis.call('INCR', KEYS[2]) end\" 2 demo:cc:stock demo:cc:sold > /dev/null"
 note "Read-then-write oversells in both systems: buyers decide on a stock value that is already out of date." \
   "One atomic step (conditional UPDATE, Lua script), a row lock or a retried Serializable transaction sells exactly 20."
-pause
-
-step "C2. Write skew: 5 administrators each put 40 of the 100 units on sale at the same time"
-create_sales() {
-  local level=$1
-  pg -c "TRUNCATE demo_cc_sales; DELETE FROM demo_cc_products; INSERT INTO demo_cc_products VALUES (1, 100);"
-  for admin in 1 2 3 4 5; do
-    pg 2>&1 <<SQL | grep -E 'ERROR' | sed "s/^/    admin $admin: /" &
-BEGIN ISOLATION LEVEL $level;
-SELECT stock FROM demo_cc_products WHERE id = 1 \gset
-SELECT coalesce(sum(quantity), 0) AS on_sale FROM demo_cc_sales WHERE product_id = 1 \gset
-SELECT pg_sleep(1) \gset
-INSERT INTO demo_cc_sales (product_id, quantity) SELECT 1, 40 WHERE :on_sale + 40 <= :stock;
-COMMIT;
-SQL
-  done
-  wait
-  echo "$level: $(pg_value "SELECT count(*) || ' sales, ' || coalesce(sum(quantity), 0) || ' units on sale for a stock of 100' FROM demo_cc_sales")"
-}
-note "Each administrator reads the stock and the units already on sale, checks the rule, then inserts a sale."
-create_sales "READ COMMITTED"
-create_sales "SERIALIZABLE"
-note "Read Committed lets every check pass on the same old snapshot. Serializable aborts the transactions whose" \
-  "reads were changed by another commit; the shop retries them, so at most two sales of 40 units can succeed."
-echo
-redis MSET demo:cc:stock 100 demo:cc:on_sale 0 > /dev/null
-for admin in 1 2 3 4 5; do
-  redis EVAL "local stock = tonumber(redis.call('GET', KEYS[1])) local on_sale = tonumber(redis.call('GET', KEYS[2]))
-    if on_sale + 40 <= stock then redis.call('INCRBY', KEYS[2], 40) return 'created' end return 'refused'" 2 demo:cc:stock demo:cc:on_sale |
-    sed "s/^/    Redis Lua, admin $admin: /" &
-done
-wait
-echo "Redis Lua script: $(redis GET demo:cc:on_sale) units on sale for a stock of 100"
-note "A Lua script runs as one command, so the check and the write cannot interleave."
 pause
 
 step "C3. Deadlock: two checkouts lock products 1 and 2 in opposite order"

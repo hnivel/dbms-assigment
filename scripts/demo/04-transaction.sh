@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# Demo 04: Transaction (report Section 3.4, experiments T1 to T3 of Section 5.5).
+# Demo 04: Transaction (report Section 3.4, experiments T1 and T2 of Section 5.5).
 #   T1 atomicity of a failed checkout: PostgreSQL rollback and savepoint, Redis MULTI/EXEC keeps partial effects
 #   T2 isolation: dirty and non-repeatable reads at each PostgreSQL level; Redis WATCH aborts on a concurrent change
-#   T3 durability: acknowledged writes after a killed server (SIGKILL on both containers)
 # Same data as the report: product 1 has 5 units, product 2 has 1 unit, customer 7 buys 2 of each.
 # Uses the scratch tables demo_tx_* and Redis keys demo:*, removed at the end.
-# T3 kills throwaway containers (bkmart-demo-durability-*), never the shop's databases.
 source "$(dirname "$0")/lib.sh"
 cleanup() {
   redis_drop_demo_keys
   pg -c "DROP TABLE IF EXISTS demo_tx_order_items, demo_tx_orders, demo_tx_products;"
-  docker rm -f -v bkmart-demo-durability-pg bkmart-demo-durability-redis > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -103,51 +100,3 @@ sleep 0.7
 echo "    B: SET demo:tx:stock:1 3 -> $(redis SET demo:tx:stock:1 3)"
 wait
 echo "stock 1 = $(redis GET demo:tx:stock:1): the empty EXEC reply (nil) means A's transaction was not applied"
-pause
-
-step "T3. Durability: write numbered events, kill the server with SIGKILL, count acknowledged writes lost"
-note "Each setting runs in its own throwaway container, so the shop's databases are not touched."
-
-wait_for_log() { until [[ $(docker logs "$1" 2>&1 | grep -c "$2") -ge $3 ]]; do sleep 0.3; done; }
-kill_during_writes() {
-  local container=$1 writer=$2
-  ( eval "$writer" > /tmp/demo_acks 2> /dev/null ) &
-  sleep 2
-  docker kill -s KILL "$container" > /dev/null
-  wait || true
-  docker start "$container" > /dev/null
-}
-postgres_run() {
-  local mode=$1 container=bkmart-demo-durability-pg
-  docker run -d --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.6 -c "synchronous_commit=$mode" > /dev/null
-  wait_for_log "$container" 'ready to accept connections' 2
-  docker exec "$container" psql -U postgres -q -c "CREATE TABLE events (n int PRIMARY KEY);"
-  kill_during_writes "$container" "seq 1 100000000 | sed 's/.*/INSERT INTO events VALUES (&);/' | docker exec -i $container psql -U postgres -v QUIET=off"
-  wait_for_log "$container" 'ready to accept connections' 3
-  local acked survived
-  acked=$(grep -c '^INSERT 0 1' /tmp/demo_acks)
-  survived=$(docker exec "$container" psql -U postgres -At -c "SELECT count(*) FROM events WHERE n <= $acked;")
-  printf '    PostgreSQL, synchronous_commit = %-4s acknowledged %6d, lost %d\n' "$mode" "$acked" $((acked - survived))
-  docker rm -f -v "$container" > /dev/null
-}
-redis_run() {
-  local label=$1 container=bkmart-demo-durability-redis
-  shift
-  docker run -d --name "$container" redis:8.10.2 redis-server "$@" > /dev/null
-  wait_for_log "$container" 'Ready to accept connections' 1
-  kill_during_writes "$container" "seq 1 100000000 | sed 's/^/RPUSH events /' | docker exec -i $container redis-cli"
-  wait_for_log "$container" 'Ready to accept connections' 2
-  local acked survived
-  acked=$(grep -c -E '^[0-9]+$' /tmp/demo_acks)
-  survived=$(docker exec "$container" redis-cli LLEN events)
-  printf '    Redis, %-28s acknowledged %6d, lost %d\n' "$label" "$acked" $((acked - survived))
-  docker rm -f -v "$container" > /dev/null
-}
-postgres_run on
-postgres_run off
-redis_run "appendfsync everysec:" --appendonly yes --appendfsync everysec
-redis_run "no persistence:" --appendonly no --save ""
-rm -f /tmp/demo_acks
-note "synchronous_commit = on loses no acknowledged commit; off and Redis without persistence lose recent writes." \
-  "Redis everysec has already written its AOF to the operating system, so a killed process loses nothing on this host;" \
-  "only an operating-system crash or power loss would lose up to about one second of writes."

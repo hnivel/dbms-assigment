@@ -13,8 +13,8 @@ DEMO_NO_PAUSE=1 bash scripts/demo/02-indexing.sh   # run without pausing
 | `01-data-storage-management.sh` | Data Storage & Management (3.1, 5.2) | E1 footprint and encoding of 10,000 sessions; E3 cost of `synchronous_commit` and `appendfsync`; E4 product-detail cache and LFU eviction; E5 top 5 best sellers; E6 dead row versions, `VACUUM` and key expiry |
 | `02-indexing.sh`                | Indexing (3.2, 5.3)                  | E1 point lookup (no index, hash, B-tree); E2 composite index removes the sort; E3 order history; E4 search with `ILIKE`, trigram GIN and full-text GIN; E5 top 10 by sales and the Redis Sorted Set; E6 write and space cost of indexes                                                  |
 | `03-query-processing.sh`        | Query Processing (3.3, 5.4)          | On the report's workload (Appendix C), in both systems: Q1 top 10 best sellers, recomputed against a precomputed Sorted Set; Q2 order history, one join against three dependent Redis phases; Q3 revenue per category, live aggregation against `FT.AGGREGATE` over rolled-up data; Q4 the same dashboard from a materialized view and a precomputed Hash, and the cost of `REFRESH`; Q5 three SQL forms of a subquery and their plans; Q6 plan reuse of a prepared statement. Product lookup and composite filtering are index lookups and are left to 02 |
-| `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`; T3 acknowledged writes lost after `SIGKILL`                                                                                                                                           |
-| `05-concurrency-control.sh` | Concurrency Control (3.5, 5.6) | C1 100 buyers for 20 units with read-then-write, conditional `UPDATE`, `FOR UPDATE`, Serializable with retries, Redis `GET`/`SET` and a Lua script; C2 write skew under Read Committed, Serializable and a Lua script; C3 deadlock and locking in `product_id` order |
+| `04-transaction.sh`             | Transaction (3.4, 5.5)               | T1 rollback, savepoint and Redis partial `EXEC`; T2 reads at each isolation level and `WATCH`                                                                                                                                           |
+| `05-concurrency-control.sh` | Concurrency Control (3.5, 5.6) | C1 100 buyers for 20 units with read-then-write, conditional `UPDATE`, `FOR UPDATE`, Serializable with retries, Redis `GET`/`SET` and a Lua script; C3 deadlock and locking in `product_id` order |
 | `06-scalability.sh` | Scalability (3.6, 5.7) | S1 a stale read on the standby while replay is paused, and manual failover with `pg_promote()` on a throwaway pair; S2 automatic failover of a Redis Cluster on six throwaway nodes |
 
 Notes:
@@ -22,8 +22,7 @@ Notes:
 - The scripts change no shop data. They work on scratch tables (`demo_*`, and the schema `demo_qp` in 03) and Redis keys (`demo:*`), restore every setting they change and clean up on exit, even after Ctrl+C.
 - The seed catalogue is small, so `02-indexing.sh` builds its own 300,000-row tables, and `03-query-processing.sh` loads the workload of the report (the generator, seed 20261008 and scale of the query-dbms repository: 10,000 products, 40,000 orders, 119,961 order items) with `qp_workload.py`, which needs `python3` on the host (standard library only). The other scripts use the seed data.
 - `03-query-processing.sh` passes `TIMEOUT 0` to the Redis Query Engine: the shop's Redis stops a search after 500 ms (`search-timeout`) and then returns partial results, which a slow laptop can reach on the first run.
-- T3 in `04-transaction.sh` kills throwaway containers (`bkmart-demo-durability-*`), never the shop's databases.
-- Numbers differ from the report (other machine, smaller data); the direction of every comparison is the same. One exception: on a native Linux host a killed Redis with `appendfsync everysec` loses nothing, because the AOF is already in the operating system's page cache.
+- Numbers differ from the report (other machine, smaller data); the direction of every comparison is the same.
 - Redis times come from `INFO commandstats` (server-side microseconds per call); PostgreSQL times come from `EXPLAIN ANALYZE` or from timing inside the server.
 
 ## Preliminary results
@@ -76,7 +75,6 @@ Run on 26 November 2026 with `DEMO_NO_PAUSE=1`. Plans, row counts and results ar
 | T2 | Dirty read at Read Uncommitted: A reads 10 then 10 (never 99) |
 | T2 | Non-repeatable read: Read Committed 10 then 12; Repeatable Read and Serializable 10 then 10 |
 | T2 | Redis `WATCH`: the key changed before `EXEC`, so `EXEC` returned nil and nothing was applied |
-| T3 | Acknowledged writes lost after `SIGKILL`: PostgreSQL `on` 0 of 1,049; `off` 937 of 71,358; Redis `everysec` 0 of 92,996; no persistence 111,709 of 111,709 |
 
 ### 05 Concurrency Control
 
@@ -93,9 +91,6 @@ C1, 100 buyers for 20 units, each reading the stock, working 5 ms and writing it
 
 | Test | Result |
 | ---- | ------ |
-| C2 | Read Committed: 5 sales, 200 units on sale for a stock of 100 (write skew) |
-| C2 | Serializable: 4 administrators aborted with a serialization failure; 1 sale, 40 units |
-| C2 | Redis Lua script: 2 sales created, 3 refused; 80 units |
 | C3 | Opposite lock order: one checkout fails with `deadlock detected` after 1 s and rolls back; stock 9 and 9 |
 | C3 | Lock order by `product_id`: both checkouts commit; stock 8 and 8 |
 
